@@ -1,5 +1,14 @@
-window.KIBERBAZA_CONFIG = {
-  // Для Vercel и локального сервера оставьте пустым ('').
-  // Для GitHub Pages укажите URL вашей Yandex Cloud Function (https://functions.yandexcloud.net/...)
-  apiUrl: ''
-};
+(function () {
+  'use strict';
+  const host = (window.location && window.location.hostname) || '';
+  const isLocalOrVercel =
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.vercel.app');
+
+  window.KIBERBAZA_CONFIG = {
+    apiUrl: isLocalOrVercel
+      ? '/api/generate'
+      : 'https://functions.yandexcloud.net/d4e8f8grg0sb3p6pfnfj'
+  };
+})();
