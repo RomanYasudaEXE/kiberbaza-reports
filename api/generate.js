@@ -231,7 +231,8 @@ function buildProviderChain() {
     const cloudRuModel = (process.env.CLOUDRU_MODEL || '').trim() || 'GigaChat/GigaChat-4-708B-A41';
     const cloudRuExtra = {
       chat_template_kwargs: {
-        reasoning: false
+        reasoning: false,
+        enable_thinking: false
       }
     };
     providers.push({
@@ -240,27 +241,19 @@ function buildProviderChain() {
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 14000,
+      timeoutMs: 25000,
+      minMaxTokens: 2500,
       extraBody: cloudRuExtra
     });
     providers.push({
-      id: 'cloudru-gigachat-4-retry-1',
+      id: 'cloudru-gigachat-4-retry',
       type: 'openai-compatible',
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 14000,
-      retryDelayMs: 450,
-      extraBody: cloudRuExtra
-    });
-    providers.push({
-      id: 'cloudru-gigachat-4-retry-2',
-      type: 'openai-compatible',
-      url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
-      model: cloudRuModel,
-      apiKey: cloudRuKey,
-      timeoutMs: 14000,
-      retryDelayMs: 750,
+      timeoutMs: 18000,
+      minMaxTokens: 2500,
+      retryDelayMs: 400,
       extraBody: cloudRuExtra
     });
   }
