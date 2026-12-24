@@ -179,13 +179,19 @@ function buildUserPrompt(input) {
   if (input.projectLink) {
     lines.push(`Ссылка на проект: ${input.projectLink}`);
   }
-  if (input.variationSeed) {
-    lines.push(`Ключ вариативности: ${input.variationSeed}`);
-  }
 
   if (input.previousText) {
+    const styleHint = pickBySeed(
+      [
+        'Начни с другого приветствия и сделай акцент сначала на живой детали, а потом на теме.',
+        'Построй рассказ в другом порядке - сначала общий настрой ребенка, затем конкретный результат.',
+        'Напиши чуть более энергично и разговорно, другими словами и без повторения прошлых фраз.'
+      ],
+      input.variationSeed,
+      0
+    );
     lines.push('');
-    lines.push('Ниже прошлый вариант отчета. Пересобери сообщение заметно иначе - с другим вступлением, другой структурой фраз и свежей подачей, не повторяя формулировки:');
+    lines.push(`Ниже прошлый вариант отчета. Пересобери сообщение заметно иначе, не повторяя формулировки. ${styleHint}`);
     lines.push(input.previousText);
   }
 
@@ -307,8 +313,9 @@ function extractGeminiContent(data) {
     .join('');
 }
 
-async function callProvider(provider, userPrompt) {
+async function callProvider(provider, userPrompt, isRegenerate) {
   const signal = AbortSignal.timeout(provider.timeoutMs || REQUEST_TIMEOUT_MS);
+  const temperature = isRegenerate ? 0.95 : 0.8;
 
   if (provider.type === 'gemini') {
     const response = await fetch(provider.url, {
@@ -328,7 +335,7 @@ async function callProvider(provider, userPrompt) {
           }
         ],
         generationConfig: {
-          temperature: 0.85,
+          temperature,
           maxOutputTokens: 900
         }
       }),
@@ -362,7 +369,7 @@ async function callProvider(provider, userPrompt) {
         { role: 'system', content: SYSTEM_PROMPT },
         { role: 'user', content: userPrompt }
       ],
-      temperature: 0.85,
+      temperature,
       max_tokens: 1024
     },
     provider.extraBody || {}
@@ -699,10 +706,11 @@ async function handler(req, res) {
   }
 
   const userPrompt = buildUserPrompt(input);
+  const isRegenerate = Boolean(input.previousText);
 
   for (const provider of providers) {
     try {
-      const rawText = await callProvider(provider, userPrompt);
+      const rawText = await callProvider(provider, userPrompt, isRegenerate);
       const cleanText = sanitizeReportText(rawText, input.emojiMode);
       if (!cleanText) {
         continue;
