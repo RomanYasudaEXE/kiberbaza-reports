@@ -199,7 +199,7 @@ function normalizePayload(body) {
 
 function getSamplingConfig(input) {
   const tokensByLength =
-    input.length === 'detailed' ? 1500 : input.length === 'short' ? 750 : 1100;
+    input.length === 'detailed' ? 1400 : input.length === 'short' ? 600 : 950;
 
   if (input.action === 'analyze_style') {
     return { temperature: 0.35, topP: 0.9, maxTokens: 900 };
@@ -211,16 +211,16 @@ function getSamplingConfig(input) {
     input.action === 'edit_selection' ||
     (input.action === 'edit' && ['shorten', 'less_praise', 'more_restrained'].includes(input.editAction))
   ) {
-    return { temperature: 0.55, topP: 0.9, maxTokens: 800 };
+    return { temperature: 0.48, topP: 0.9, maxTokens: 750 };
   }
   if (input.action === 'edit' && ['expand', 'warmer'].includes(input.editAction)) {
-    return { temperature: 0.74, topP: 0.92, maxTokens: 1500 };
+    return { temperature: 0.65, topP: 0.9, maxTokens: 1400 };
   }
   if (input.action === 'regenerate' || (input.action === 'edit' && input.editAction === 'rephrase')) {
-    return { temperature: 0.82, topP: 0.92, maxTokens: tokensByLength };
+    return { temperature: 0.72, topP: 0.9, maxTokens: tokensByLength };
   }
-  const baseTemp = input.tone === 'restrained' ? 0.62 : input.tone === 'warm' ? 0.76 : 0.72;
-  return { temperature: baseTemp, topP: 0.92, maxTokens: tokensByLength };
+  const baseTemp = input.tone === 'restrained' ? 0.48 : input.tone === 'warm' ? 0.65 : 0.58;
+  return { temperature: baseTemp, topP: 0.9, maxTokens: tokensByLength };
 }
 
 function buildProviderChain() {
@@ -229,27 +229,39 @@ function buildProviderChain() {
   if (process.env.CLOUDRU_API_KEY && process.env.CLOUDRU_API_KEY.trim()) {
     const cloudRuKey = process.env.CLOUDRU_API_KEY.trim();
     const cloudRuModel = (process.env.CLOUDRU_MODEL || '').trim() || 'GigaChat/GigaChat-4-708B-A41';
+    const cloudRuExtra = {
+      chat_template_kwargs: {
+        reasoning: false
+      }
+    };
     providers.push({
       id: 'cloudru-gigachat-4',
       type: 'openai-compatible',
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 18000,
-      extraBody: {
-        chat_template_kwargs: {
-          reasoning: false
-        }
-      }
+      timeoutMs: 14000,
+      extraBody: cloudRuExtra
     });
     providers.push({
-      id: 'cloudru-gigachat-4-retry',
+      id: 'cloudru-gigachat-4-retry-1',
       type: 'openai-compatible',
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 22000,
-      minMaxTokens: 3500
+      timeoutMs: 14000,
+      retryDelayMs: 450,
+      extraBody: cloudRuExtra
+    });
+    providers.push({
+      id: 'cloudru-gigachat-4-retry-2',
+      type: 'openai-compatible',
+      url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
+      model: cloudRuModel,
+      apiKey: cloudRuKey,
+      timeoutMs: 14000,
+      retryDelayMs: 750,
+      extraBody: cloudRuExtra
     });
   }
 
@@ -444,6 +456,10 @@ function extractGeminiUsage(data) {
 }
 
 async function callProvider(provider, systemPrompt, userPrompt, sampling) {
+  if (provider.retryDelayMs) {
+    await new Promise((resolve) => setTimeout(resolve, provider.retryDelayMs));
+  }
+
   if (provider.type === 'gigachat') {
     return callGigaChat(provider, systemPrompt, userPrompt, sampling);
   }
