@@ -1273,14 +1273,35 @@ button {
   min-height: 270px;
   max-height: calc(100vh - 295px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
   gap: 10px;
+}
+
+.chat-canvas::-webkit-scrollbar {
+  width: 6px;
+}
+
+.chat-canvas::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.chat-canvas::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+  border-radius: 999px;
+}
+
+.chat-canvas::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-secondary);
 }
 
 .message-bubble {
   align-self: flex-end;
+  margin-top: auto;
+  flex-shrink: 0;
   width: 100%;
   max-width: 96%;
   background-color: var(--bg-bubble);
@@ -1345,6 +1366,7 @@ button {
 
 /* Selection contextual bar */
 .selection-bar {
+  flex-shrink: 0;
   padding: 9px 11px;
   border-radius: var(--radius-input);
   border: 1px solid var(--accent);

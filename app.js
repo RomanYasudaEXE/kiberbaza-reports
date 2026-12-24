@@ -1102,8 +1102,13 @@
 
   function resizeOutput() {
     const el = els.reportOutput;
+    const canvas = el.closest('.chat-canvas');
+    const prevScrollTop = canvas ? canvas.scrollTop : 0;
     el.style.height = 'auto';
     el.style.height = `${Math.max(136, el.scrollHeight)}px`;
+    if (canvas) {
+      canvas.scrollTop = prevScrollTop;
+    }
   }
 
   function updateOutputState() {
@@ -1133,6 +1138,10 @@
     }
     updateVersionControls();
     updateOutputState();
+    const canvas = els.reportOutput.closest('.chat-canvas');
+    if (canvas) {
+      canvas.scrollTop = 0;
+    }
   }
 
   function pushVersion(text, label, isManual) {
