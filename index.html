@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>КиберБаза / Отчеты</title>
+  <link rel="icon" type="image/png" href="assets/favicon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Onest:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="header-left">
+        <a
+          class="brand-logo-link"
+          href="https://guidekiberone.kaiten.site/"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="КиберБаза / Отчеты"
+        >
+          <img
+            class="brand-logo brand-logo-light"
+            src="assets/logo-light.png"
+            alt="КиберБаза / Отчеты"
+            width="457"
+            height="72"
+          >
+          <img
+            class="brand-logo brand-logo-dark"
+            src="assets/logo-dark.png"
+            alt="КиберБаза / Отчеты"
+            width="457"
+            height="72"
+          >
+        </a>
+        <a
+          class="back-link"
+          href="https://guidekiberone.kaiten.site/"
+          target="_blank"
+          rel="noopener noreferrer"
+          title="Вернуться в базу знаний КиберБаза"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M15 18l-6-6 6-6"></path>
+          </svg>
+          <span>База знаний</span>
+        </a>
+      </div>
+
+      <nav class="mode-switcher segmented" role="tablist" aria-label="Режим отчета">
+        <button
+          type="button"
+          class="seg-btn is-active"
+          role="tab"
+          aria-selected="true"
+          data-mode="lesson"
+        >По уроку</button>
+        <button
+          type="button"
+          class="seg-btn"
+          role="tab"
+          aria-selected="false"
+          data-mode="module"
+        >Итог модуля</button>
+        <button
+          type="button"
+          class="seg-btn"
+          role="tab"
+          aria-selected="false"
+          data-mode="student"
+        >О ребенке</button>
+        <button
+          type="button"
+          class="seg-btn"
+          role="tab"
+          aria-selected="false"
+          data-mode="group"
+        >В общий чат</button>
+      </nav>
+
+      <div class="header-right">
+        <button
+          type="button"
+          id="guideOpenBtn"
+          class="icon-text-btn"
+          aria-controls="guideModal"
+          aria-expanded="false"
+          title="Краткое руководство по использованию"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M9.5 9.5a2.5 2.5 0 0 1 4.8.8c0 1.6-2.3 2-2.3 3.2"></path>
+            <path d="M12 17h.01"></path>
+          </svg>
+          <span class="guide-btn-text">Гайд</span>
+        </button>
+
+        <button
+          type="button"
+          id="historyOpenBtn"
+          class="icon-text-btn"
+          aria-controls="historyDrawer"
+          aria-expanded="false"
+          title="Открыть пачку отчетов для менеджера"
+        >
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+            <path d="M2 12l10 5 10-5"></path>
+            <path d="M2 17l10 5 10-5"></path>
+          </svg>
+          <span>Пачка</span>
+          <span id="historyCountBadge" class="mono-badge">0</span>
+        </button>
+
+        <button
+          type="button"
+          id="themeToggleBtn"
+          class="icon-btn"
+          aria-label="Переключить тему"
+          title="Сменить тему"
+        >
+          <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"></circle>
+            <path d="M12 2v2"></path>
+            <path d="M12 20v2"></path>
+            <path d="M4.93 4.93l1.41 1.41"></path>
+            <path d="M17.66 17.66l1.41 1.41"></path>
+            <path d="M2 12h2"></path>
+            <path d="M20 12h2"></path>
+            <path d="M4.93 19.07l1.41-1.41"></path>
+            <path d="M17.66 6.34l1.41-1.41"></path>
+          </svg>
+          <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section id="quickStartBanner" class="quickstart-wrap" aria-label="Быстрый старт">
+    <div class="card quickstart-banner">
+      <div class="quickstart-steps">
+        <div class="qs-step">
+          <span class="qs-num">01</span>
+          <span class="qs-text"><strong>Выберите режим</strong> - урок, модуль, о ребенке или общий чат</span>
+        </div>
+        <div class="qs-step">
+          <span class="qs-num">02</span>
+          <span class="qs-text"><strong>Отметьте быстрые теги или напишите строчки</strong> - с ИИ или вручную</span>
+        </div>
+        <div class="qs-step">
+          <span class="qs-num">03</span>
+          <span class="qs-text"><strong>Соберите пачку</strong> - передайте все отзывы менеджеру в 1 клик</span>
+        </div>
+      </div>
+      <div class="quickstart-actions">
+        <button type="button" id="qsOpenGuideBtn" class="quiet-action is-accent-link">Подробнее</button>
+        <button type="button" id="qsDismissBtn" class="icon-btn qs-close-btn" aria-label="Скрыть подсказку" title="Скрыть подсказку">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M18 6L6 18"></path>
+            <path d="M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <main class="workspace">
+    <section class="builder-column" aria-label="Конструктор отчета">
+      <form id="reportForm" class="card builder-card" novalidate>
+        <div id="modeTipBar" class="mode-tip-bar" role="note">
+          <svg class="icon mode-tip-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M12 16v-4"></path>
+            <path d="M12 8h.01"></path>
+          </svg>
+          <span id="modeTipText">Персональный рассказ родителю об одном занятии - модуль и тема сохраняются для всей группы.</span>
+        </div>
+        <div id="studentSection" class="form-section">
+          <div class="section-head">
+            <h2 class="section-title">Ученик</h2>
+            <div class="section-actions">
+              <span class="tip-anchor">
+                <button
+                  type="button"
+                  class="tip-trigger"
+                  aria-expanded="false"
+                  aria-label="Подсказка про список группы"
+                >?</button>
+                <span class="tip-popover" role="tooltip" hidden>Вставьте имена учеников через запятую - сможете кликать по ним по очереди, а готовые отчеты сами отметятся галочкой.</span>
+              </span>
+              <button
+                type="button"
+                id="toggleRosterBtn"
+                class="quiet-action"
+                aria-expanded="false"
+                aria-controls="rosterPanel"
+                title="Загрузить список имен группы для быстрого прохода"
+              >Список группы</button>
+              <button
+                type="button"
+                id="resetStudentBtn"
+                class="quiet-action"
+                title="Очистить поля ученика для следующего в группе"
+              >Следующий ученик</button>
+            </div>
+          </div>
+
+          <div id="rosterPanel" class="roster-panel" hidden>
+            <div class="roster-input-row">
+              <input
+                id="rosterInput"
+                type="text"
+                class="text-input"
+                placeholder="Имена через запятую: Артем, Алиса, Максим, София"
+                autocomplete="off"
+              >
+              <button type="button" id="rosterAddBtn" class="secondary-btn roster-add-btn">Добавить</button>
+            </div>
+            <div id="rosterListWrap" class="roster-list-wrap" hidden>
+              <div id="rosterChips" class="roster-chips" role="list" aria-label="Список учеников группы"></div>
+              <button type="button" id="rosterClearBtn" class="quiet-action roster-clear-btn">Очистить список</button>
+            </div>
+          </div>
+          <div class="student-row">
+            <div class="field field-grow">
+              <label class="field-label" for="studentName">Имя</label>
+              <input
+                id="studentName"
+                name="studentName"
+                type="text"
+                class="text-input"
+                placeholder="Например: Артем"
+                autocomplete="off"
+                maxlength="60"
+              >
+            </div>
+            <div class="field field-gender">
+              <span class="field-label" id="genderLabel">Пол</span>
+              <div class="segmented" role="group" aria-labelledby="genderLabel">
+                <button
+                  type="button"
+                  class="seg-btn is-active"
+                  data-gender="male"
+                  aria-pressed="true"
+                >Он</button>
+                <button
+                  type="button"
+                  class="seg-btn"
+                  data-gender="female"
+                  aria-pressed="false"
+                >Она</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="lessonSection" class="form-section">
+          <div class="section-head">
+            <h2 class="section-title">Занятие</h2>
+            <button
+              type="button"
+              id="resetTopicBtn"
+              class="quiet-action"
+              title="Сбросить сохраненные модуль и тему"
+            >Сбросить тему</button>
+          </div>
+          <div class="lesson-grid">
+            <div class="field">
+              <label class="field-label" for="moduleInput">Модуль</label>
+              <input
+                id="moduleInput"
+                name="module"
+                type="text"
+                class="text-input"
+                placeholder="Например: Roblox Studio"
+                autocomplete="off"
+                maxlength="120"
+              >
+            </div>
+            <div class="field">
+              <label class="field-label" for="topicInput">Что делали на уроке</label>
+              <input
+                id="topicInput"
+                name="topic"
+                type="text"
+                class="text-input"
+                placeholder="Например: собирали скрипты для дверей и проверяли игру"
+                autocomplete="off"
+                maxlength="240"
+              >
+            </div>
+          </div>
+        </div>
+
+        <div id="personalChipsSection" class="form-section">
+          <div class="chip-group">
+            <div class="section-head">
+              <h2 class="section-title">Что классно получилось</h2>
+            </div>
+            <div class="chips-wrap" id="positiveChips" role="group" aria-label="Что классно получилось">
+              <button type="button" class="chip" data-chip-group="positive" data-value="быстро схватил тему" aria-pressed="false">быстро схватил тему</button>
+              <button type="button" class="chip" data-chip-group="positive" data-value="сделал сам без подсказок" aria-pressed="false">сделал сам без подсказок</button>
+              <button type="button" class="chip" data-chip-group="positive" data-value="придумал свою фишку" aria-pressed="false">придумал свою фишку</button>
+              <button type="button" class="chip" data-chip-group="positive" data-value="аккуратно оформил проект" aria-pressed="false">аккуратно оформил проект</button>
+              <button type="button" class="chip" data-chip-group="positive" data-value="помогал ребятам" aria-pressed="false">помогал ребятам</button>
+              <button type="button" class="chip" data-chip-group="positive" data-value="сам нашел и исправил ошибку" aria-pressed="false">сам нашел и исправил ошибку</button>
+              <button type="button" class="chip" data-chip-group="positive" data-value="горел идеей весь урок" aria-pressed="false">горел идеей весь урок</button>
+            </div>
+          </div>
+
+          <div class="chip-group chip-group-spaced">
+            <div class="section-head">
+              <h2 class="section-title">Мягкие нюансы</h2>
+            </div>
+            <div class="chips-wrap" id="nuanceChips" role="group" aria-label="Мягкие нюансы">
+              <button type="button" class="chip chip-soft" data-chip-group="nuance" data-value="море энергии, пару раз отвлекался, но все доделал" aria-pressed="false">море энергии, пару раз отвлекался, но все доделал</button>
+              <button type="button" class="chip chip-soft" data-chip-group="nuance" data-value="сначала стеснялся, потом втянулся" aria-pressed="false">сначала стеснялся, потом втянулся</button>
+              <button type="button" class="chip chip-soft" data-chip-group="nuance" data-value="нужно чуть больше времени на практику" aria-pressed="false">нужно чуть больше времени на практику</button>
+              <button type="button" class="chip chip-soft" data-chip-group="nuance" data-value="подтолкнули на старте, дальше пошло бодро" aria-pressed="false">подтолкнули на старте, дальше пошло бодро</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="studentGeneralChipsSection" class="form-section" hidden>
+          <div class="chip-group">
+            <div class="section-head">
+              <h2 class="section-title">Сильные стороны и динамика</h2>
+            </div>
+            <div class="chips-wrap" id="studentPositiveChips" role="group" aria-label="Сильные стороны и динамика">
+              <button type="button" class="chip" data-chip-group="studentPositive" data-value="уверенно растет от занятия к занятию" aria-pressed="false">уверенно растет от занятия к занятию</button>
+              <button type="button" class="chip" data-chip-group="studentPositive" data-value="с удовольствием включается в практику" aria-pressed="false">с удовольствием включается в практику</button>
+              <button type="button" class="chip" data-chip-group="studentPositive" data-value="придумывает нестандартные решения" aria-pressed="false">придумывает нестандартные решения</button>
+              <button type="button" class="chip" data-chip-group="studentPositive" data-value="быстро схватывает новые инструменты" aria-pressed="false">быстро схватывает новые инструменты</button>
+              <button type="button" class="chip" data-chip-group="studentPositive" data-value="доводит начатое до результата" aria-pressed="false">доводит начатое до результата</button>
+              <button type="button" class="chip" data-chip-group="studentPositive" data-value="открытый и дружелюбный в группе" aria-pressed="false">открытый и дружелюбный в группе</button>
+              <button type="button" class="chip" data-chip-group="studentPositive" data-value="не боится пробовать и искать ошибки" aria-pressed="false">не боится пробовать и искать ошибки</button>
+            </div>
+          </div>
+
+          <div class="chip-group chip-group-spaced">
+            <div class="section-head">
+              <h2 class="section-title">Мягкие наблюдения</h2>
+            </div>
+            <div class="chips-wrap" id="studentNuanceChips" role="group" aria-label="Мягкие наблюдения">
+              <button type="button" class="chip chip-soft" data-chip-group="studentNuance" data-value="море энергии, но в деле быстро собирается" aria-pressed="false">море энергии, но в деле быстро собирается</button>
+              <button type="button" class="chip chip-soft" data-chip-group="studentNuance" data-value="раскрылся в группе, стал увереннее" aria-pressed="false">раскрылся в группе, стал увереннее</button>
+              <button type="button" class="chip chip-soft" data-chip-group="studentNuance" data-value="любит спокойный темп и вдумчивую работу" aria-pressed="false">любит спокойный темп и вдумчивую работу</button>
+              <button type="button" class="chip chip-soft" data-chip-group="studentNuance" data-value="классно откликается на поддержку на старте" aria-pressed="false">классно откликается на поддержку на старте</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="groupChipsSection" class="form-section" hidden>
+          <div class="chip-group">
+            <div class="section-head">
+              <h2 class="section-title">Как поработала группа</h2>
+            </div>
+            <div class="chips-wrap" id="groupChips" role="group" aria-label="Как поработала группа">
+              <button type="button" class="chip" data-chip-group="group" data-value="группа работала дружно" aria-pressed="false">группа работала дружно</button>
+              <button type="button" class="chip" data-chip-group="group" data-value="было много идей и вопросов" aria-pressed="false">было много идей и вопросов</button>
+              <button type="button" class="chip" data-chip-group="group" data-value="все довели проект до результата" aria-pressed="false">все довели проект до результата</button>
+              <button type="button" class="chip" data-chip-group="group" data-value="ребята помогали друг другу" aria-pressed="false">ребята помогали друг другу</button>
+              <button type="button" class="chip" data-chip-group="group" data-value="шумели от азарта, но в деле" aria-pressed="false">шумели от азарта, но в деле</button>
+              <button type="button" class="chip" data-chip-group="group" data-value="отличная защита проектов" aria-pressed="false">отличная защита проектов</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-section">
+          <div class="section-head">
+            <h2 class="section-title">Дополнительно</h2>
+          </div>
+          <div class="extra-row">
+            <div id="kiberonsField" class="field field-kiberons">
+              <label class="field-label" for="kiberonsInput">Кибероны</label>
+              <input
+                id="kiberonsInput"
+                name="kiberons"
+                type="number"
+                min="0"
+                max="500"
+                step="5"
+                inputmode="numeric"
+                class="text-input"
+                placeholder="20"
+              >
+            </div>
+            <div class="field field-grow">
+              <label class="field-label" for="projectLinkInput">Ссылка на проект</label>
+              <input
+                id="projectLinkInput"
+                name="projectLink"
+                type="url"
+                class="text-input"
+                placeholder="https://..."
+                autocomplete="off"
+                maxlength="300"
+              >
+            </div>
+          </div>
+          <div class="field field-spaced">
+            <label class="field-label" for="detailInput" id="detailLabel">Свои строчки или живая деталь</label>
+            <textarea
+              id="detailInput"
+              name="detail"
+              rows="2"
+              class="text-input text-area-input"
+              placeholder="Напишите живую деталь или пару черновых фраз - ИИ аккуратно раскроет и улучшит их"
+              maxlength="1200"
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="form-section form-section-footer">
+          <div class="delivery-row">
+            <div class="field">
+              <span class="field-label field-label-inline" id="aiModeLabel">
+                <span>Помощь ИИ</span>
+                <span class="tip-anchor">
+                  <button
+                    type="button"
+                    class="tip-trigger"
+                    aria-expanded="false"
+                    aria-label="Подсказка про помощь ИИ"
+                  >?</button>
+                  <span class="tip-popover tip-popover-left" role="tooltip" hidden>«С ИИ» собирает отчет и улучшает ваши черновые строчки. «Вручную» полностью отключает ИИ - вы пишете текст сами и так же добавляете его в пачку.</span>
+                </span>
+              </span>
+              <div class="segmented" role="group" aria-labelledby="aiModeLabel">
+                <button type="button" class="seg-btn is-active" data-ai-mode="ai" aria-pressed="true">С ИИ</button>
+                <button type="button" class="seg-btn" data-ai-mode="manual" aria-pressed="false">Вручную</button>
+              </div>
+            </div>
+            <div id="lengthField" class="field">
+              <span class="field-label" id="lengthLabel">Длина</span>
+              <div class="segmented" role="group" aria-labelledby="lengthLabel">
+                <button type="button" class="seg-btn" data-length="short" aria-pressed="false">Коротко</button>
+                <button type="button" class="seg-btn is-active" data-length="standard" aria-pressed="true">Стандарт</button>
+                <button type="button" class="seg-btn" data-length="detailed" aria-pressed="false">Подробно</button>
+              </div>
+            </div>
+            <div id="emojiField" class="field">
+              <span class="field-label" id="emojiLabel">Эмодзи</span>
+              <div class="segmented" role="group" aria-labelledby="emojiLabel">
+                <button type="button" class="seg-btn is-active" data-emoji="none" aria-pressed="true">Без эмодзи</button>
+                <button type="button" class="seg-btn" data-emoji="few" aria-pressed="false">Пару штук</button>
+              </div>
+            </div>
+          </div>
+
+          <p id="formError" class="form-error" role="alert" hidden></p>
+
+          <button type="submit" id="generateBtn" class="primary-btn">
+            <span class="btn-label">Собрать отчет</span>
+            <kbd class="shortcut-hint" aria-hidden="true">Ctrl+Enter</kbd>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <aside class="preview-column" id="previewSection" aria-label="Предпросмотр сообщения">
+      <div class="card chat-window">
+        <div class="chat-header">
+          <div class="chat-peer">
+            <div id="chatAvatar" class="chat-avatar" aria-hidden="true">У</div>
+            <div class="chat-peer-info">
+              <div id="chatTitle" class="chat-title">Родитель · Ученик</div>
+              <div class="chat-subtitle">предпросмотр</div>
+            </div>
+          </div>
+          <div id="charCounter" class="char-counter" title="Количество символов">0 симв.</div>
+        </div>
+
+        <div class="chat-canvas">
+          <div id="messageBubble" class="message-bubble is-empty">
+            <div id="loadingState" class="loading-state" hidden aria-live="polite">
+              <div class="loading-line loading-line-1"></div>
+              <div class="loading-line loading-line-2"></div>
+              <div class="loading-line loading-line-3"></div>
+              <span class="loading-caption">Собираем живой текст...</span>
+            </div>
+
+            <textarea
+              id="reportOutput"
+              class="bubble-editor"
+              rows="5"
+              placeholder="Здесь появится готовый отчет. Можно собрать его через ИИ слева или написать свои строчки прямо здесь - затем улучшить их через ИИ или сразу добавить в пачку."
+              aria-label="Текст отчета"
+            ></textarea>
+
+            <div class="bubble-meta">
+              <time id="chatTime" class="bubble-time">12:00</time>
+              <svg class="icon icon-checks" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 13l4 4L15 8"></path>
+                <path d="M9 13l4 4L22 8"></path>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <div id="previewNotice" class="preview-notice" hidden role="status"></div>
+        <div id="batchSavedBar" class="batch-saved-bar" hidden role="status">
+          <span id="batchSavedText" class="batch-saved-text"></span>
+          <div class="batch-saved-actions">
+            <button type="button" id="quickNextStudentBtn" class="batch-inline-btn">Следующий ученик</button>
+            <button type="button" id="quickOpenBatchBtn" class="batch-inline-btn is-accent">Открыть пачку</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="preview-actions">
+        <button type="button" id="copyBtn" class="primary-btn action-copy" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span id="copyBtnLabel">Скопировать</span>
+        </button>
+
+        <button type="button" id="saveHistoryBtn" class="secondary-btn" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14"></path>
+            <path d="M5 12h14"></path>
+          </svg>
+          <span id="saveHistoryBtnLabel">В пачку</span>
+        </button>
+
+        <button type="button" id="improveBtn" class="secondary-btn" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 20h9"></path>
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
+          </svg>
+          <span>Улучшить с ИИ</span>
+        </button>
+
+        <button type="button" id="regenerateBtn" class="secondary-btn" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+            <path d="M3 3v5h5"></path>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
+            <path d="M16 16h5v5"></path>
+          </svg>
+          <span>Пересобрать иначе</span>
+        </button>
+      </div>
+
+      <p id="previewHint" class="preview-hint">Пишите или правьте текст прямо в пузыре. Кнопка «Улучшить с ИИ» дополнит ваши строчки, а режим «Вручную» отключит ИИ полностью.</p>
+    </aside>
+  </main>
+
+  <div id="drawerBackdrop" class="drawer-backdrop" hidden></div>
+  <aside
+    id="historyDrawer"
+    class="history-drawer"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="historyDrawerTitle"
+    hidden
+  >
+    <div class="drawer-header">
+      <div class="drawer-title-wrap">
+        <h2 id="historyDrawerTitle" class="drawer-title">Пачка за сегодня</h2>
+        <span id="historyDateLabel" class="drawer-date"></span>
+      </div>
+      <button type="button" id="historyCloseBtn" class="icon-btn" aria-label="Закрыть пачку">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 6L6 18"></path>
+          <path d="M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+
+    <div id="batchToolbar" class="batch-toolbar" hidden>
+      <span id="batchSelectedInfo" class="batch-selected-info">Выбрано: 0</span>
+      <button type="button" id="batchToggleAllBtn" class="quiet-action">Снять все</button>
+    </div>
+
+    <div id="historyList" class="drawer-body"></div>
+
+    <div class="drawer-footer">
+      <button type="button" id="copyBatchBtn" class="primary-btn" disabled>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="9" width="13" height="13" rx="2"></rect>
+          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+        </svg>
+        <span id="copyBatchBtnLabel">Скопировать пачку для менеджера</span>
+      </button>
+      <div class="drawer-footer-row">
+        <button type="button" id="downloadBatchBtn" class="secondary-btn" disabled>
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>Скачать .txt</span>
+        </button>
+        <button type="button" id="clearShiftBtn" class="danger-btn" disabled>Очистить смену</button>
+      </div>
+    </div>
+  </aside>
+
+  <div id="guideBackdrop" class="drawer-backdrop" hidden></div>
+  <section
+    id="guideModal"
+    class="guide-modal"
+    role="dialog"
+    aria-modal="true"
+    aria-labelledby="guideModalTitle"
+    hidden
+  >
+    <div class="drawer-header">
+      <div class="drawer-title-wrap">
+        <h2 id="guideModalTitle" class="drawer-title">Краткое руководство</h2>
+        <span class="drawer-date">КиберБаза / Отчеты</span>
+      </div>
+      <button type="button" id="guideCloseBtn" class="icon-btn" aria-label="Закрыть руководство">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M18 6L6 18"></path>
+          <path d="M6 6l12 12"></path>
+        </svg>
+      </button>
+    </div>
+
+    <div class="guide-body">
+      <div class="guide-section">
+        <h3 class="guide-heading">4 режима работы</h3>
+        <div class="guide-grid">
+          <div class="guide-card">
+            <div class="guide-card-title">По уроку</div>
+            <p class="guide-card-text">Персональный отзыв после одного занятия. Модуль и тема сохраняются, чтобы быстро пройти всю группу.</p>
+          </div>
+          <div class="guide-card">
+            <div class="guide-card-title">Итог модуля</div>
+            <p class="guide-card-text">Теплый итог по завершении блока обучения - подчеркивает пройденный путь и результат ребенка.</p>
+          </div>
+          <div class="guide-card">
+            <div class="guide-card-title">О ребенке</div>
+            <p class="guide-card-text">Отзыв о ребенке в целом без привязки к модулю и уроку - про сильные стороны, динамику и характер в деле.</p>
+          </div>
+          <div class="guide-card">
+            <div class="guide-card-title">В общий чат</div>
+            <p class="guide-card-text">Живой пост в родительский чат группы - поля имени и пола скрываются, а теги переключаются на работу группы.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-section">
+        <h3 class="guide-heading">Как собрать пачку отзывов для менеджера</h3>
+        <ol class="guide-steps">
+          <li>
+            <span class="qs-num">01</span>
+            <span>Нажмите <strong>Список группы</strong> в блоке «Ученик» и вставьте имена через запятую (например: <code>Артем, Алиса, Максим</code>).</span>
+          </li>
+          <li>
+            <span class="qs-num">02</span>
+            <span>Выберите пару готовых тегов или напишите свои строчки, затем нажмите <strong>Собрать отчет</strong> (или <code>Ctrl+Enter</code>).</span>
+          </li>
+          <li>
+            <span class="qs-num">03</span>
+            <span>При необходимости поправьте текст прямо в пузыре чата и нажмите <strong>В пачку</strong> -> <strong>Следующий ученик</strong>. Готовые дети отметятся галочкой.</span>
+          </li>
+          <li>
+            <span class="qs-num">04</span>
+            <span>Откройте <strong>Пачка</strong> в шапке, проверьте галочки и нажмите <strong>Скопировать пачку</strong> или <strong>Скачать .txt</strong> - все отзывы оформлены с именами и разделителями для рассылки родителям.</span>
+          </li>
+        </ol>
+      </div>
+
+      <div class="guide-section">
+        <h3 class="guide-heading">Свои строчки и режим без ИИ</h3>
+        <div class="guide-grid">
+          <div class="guide-card">
+            <div class="guide-card-title">Улучшить свои строчки (С ИИ)</div>
+            <p class="guide-card-text">Напишите пару черновых фраз в поле слева или прямо в пузыре чата и нажмите <strong>Улучшить с ИИ</strong> - факты сохранятся, а текст станет теплым и связным.</p>
+          </div>
+          <div class="guide-card">
+            <div class="guide-card-title">Полностью вручную (Без ИИ)</div>
+            <p class="guide-card-text">Переключите «Помощь ИИ» на <strong>Вручную</strong> - запросы к ИИ отключатся. Пишите текст самостоятельно в пузыре и так же собирайте его в пачку.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="guide-section guide-section-last">
+        <h3 class="guide-heading">Быстрые мелочи</h3>
+        <ul class="guide-list">
+          <li><code>Ctrl+Enter</code> (или <code>Cmd+Enter</code>) запускает сборку отчета с клавиатуры.</li>
+          <li><strong>Пересобрать иначе</strong> предлагает свежую формулировку без повторения прошлого варианта.</li>
+          <li>Кнопка <strong>Сбросить тему</strong> быстро очищает сохраненный модуль при переходе к новой группе.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="guide-footer">
+      <button type="button" id="guideDoneBtn" class="primary-btn">Понятно, к работе</button>
+    </div>
+  </section>
+
+  <script src="app.js" defer></script>
+</body>
+</html>
