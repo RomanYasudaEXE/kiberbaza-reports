@@ -225,6 +225,38 @@ function getSamplingConfig(input) {
 function buildProviderChain() {
   const providers = [];
 
+  if (
+    process.env.YANDEX_API_KEY &&
+    process.env.YANDEX_API_KEY.trim() &&
+    process.env.YANDEX_FOLDER_ID &&
+    process.env.YANDEX_FOLDER_ID.trim()
+  ) {
+    const yandexKey = process.env.YANDEX_API_KEY.trim();
+    const folderId = process.env.YANDEX_FOLDER_ID.trim();
+    const customModel = (process.env.YANDEX_MODEL || '').trim();
+    const yandexHeaders = {
+      'OpenAI-Project': folderId
+    };
+    providers.push({
+      id: 'yandex-gpt',
+      type: 'openai-compatible',
+      url: 'https://ai.api.cloud.yandex.net/v1/chat/completions',
+      model: customModel || `gpt://${folderId}/yandexgpt-5.1`,
+      apiKey: yandexKey,
+      timeoutMs: 15000,
+      extraHeaders: yandexHeaders
+    });
+    providers.push({
+      id: 'yandex-gpt-lite',
+      type: 'openai-compatible',
+      url: 'https://ai.api.cloud.yandex.net/v1/chat/completions',
+      model: `gpt://${folderId}/yandexgpt-5-lite`,
+      apiKey: yandexKey,
+      timeoutMs: 15000,
+      extraHeaders: yandexHeaders
+    });
+  }
+
   if (process.env.MISTRAL_API_KEY && process.env.MISTRAL_API_KEY.trim()) {
     providers.push({
       id: 'mistral',
