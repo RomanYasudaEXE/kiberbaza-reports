@@ -226,6 +226,27 @@ function getSamplingConfig(input) {
 function buildProviderChain() {
   const providers = [];
 
+  if (process.env.CLOUDRU_API_KEY && process.env.CLOUDRU_API_KEY.trim()) {
+    const cloudRuKey = process.env.CLOUDRU_API_KEY.trim();
+    const cloudRuModel = (process.env.CLOUDRU_MODEL || '').trim() || 'GigaChat/GigaChat-4-708B-A41';
+    providers.push({
+      id: 'cloudru-gigachat-4',
+      type: 'openai-compatible',
+      url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
+      model: cloudRuModel,
+      apiKey: cloudRuKey,
+      timeoutMs: 20000
+    });
+    providers.push({
+      id: 'cloudru-gigachat-4-retry',
+      type: 'openai-compatible',
+      url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
+      model: cloudRuModel,
+      apiKey: cloudRuKey,
+      timeoutMs: 18000
+    });
+  }
+
   if (process.env.GIGACHAT_AUTH_KEY && process.env.GIGACHAT_AUTH_KEY.trim()) {
     const gigaKey = process.env.GIGACHAT_AUTH_KEY.trim();
     const gigaScope = (process.env.GIGACHAT_SCOPE || 'GIGACHAT_API_PERS').trim();
