@@ -197,22 +197,29 @@ function normalizePayload(body) {
 }
 
 function getSamplingConfig(input) {
+  const tokensByLength =
+    input.length === 'detailed' ? 1500 : input.length === 'short' ? 750 : 1100;
+
   if (input.action === 'analyze_style') {
     return { temperature: 0.35, topP: 0.9, maxTokens: 900 };
   }
   if (input.action === 'edit' && input.editAction === 'fix_errors') {
-    return { temperature: 0.25, topP: 0.9, maxTokens: 900 };
+    return { temperature: 0.25, topP: 0.9, maxTokens: 1200 };
   }
   if (
     input.action === 'edit_selection' ||
     (input.action === 'edit' && ['shorten', 'less_praise', 'more_restrained'].includes(input.editAction))
   ) {
-    return { temperature: 0.55, topP: 0.9, maxTokens: 700 };
+    return { temperature: 0.55, topP: 0.9, maxTokens: 800 };
+  }
+  if (input.action === 'edit' && ['expand', 'warmer'].includes(input.editAction)) {
+    return { temperature: 0.74, topP: 0.92, maxTokens: 1500 };
   }
   if (input.action === 'regenerate' || (input.action === 'edit' && input.editAction === 'rephrase')) {
-    return { temperature: 0.82, topP: 0.92, maxTokens: 950 };
+    return { temperature: 0.82, topP: 0.92, maxTokens: tokensByLength };
   }
-  return { temperature: 0.68, topP: 0.9, maxTokens: 950 };
+  const baseTemp = input.tone === 'restrained' ? 0.62 : input.tone === 'warm' ? 0.76 : 0.72;
+  return { temperature: baseTemp, topP: 0.92, maxTokens: tokensByLength };
 }
 
 function buildProviderChain() {

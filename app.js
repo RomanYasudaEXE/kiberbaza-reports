@@ -1533,6 +1533,17 @@
             ? 'Локальный черновик - добавьте API-ключи в переменные окружения Vercel для генерации через ИИ.'
             : 'Провайдеры ИИ временно не ответили - собран локальный черновик, можно повторить попытку или поправить вручную.';
         showPreviewNotice(msg, false);
+      } else if (
+        action === 'generate' &&
+        payload.length === 'detailed' &&
+        sanitized.length < 700 &&
+        payload.detail.length < 40 &&
+        payload.positiveTags.length + payload.nuanceTags.length + payload.groupTags.length <= 2
+      ) {
+        showPreviewNotice(
+          'Подсказка: для более развёрнутого подробного сообщения добавьте в «Ваши наблюдения» пару живых деталей - что увлекает ребёнка, как он работает с задачами или общается с ребятами.',
+          false
+        );
       } else {
         showPreviewNotice('', false);
       }
