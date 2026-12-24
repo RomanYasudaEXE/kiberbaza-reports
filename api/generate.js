@@ -7,6 +7,7 @@ const {
   buildStyleAnalysisUserPrompt
 } = require('./_lib/prompts.js');
 const { buildFallbackReport, buildLocalStyleProfile } = require('./_lib/fallback.js');
+const { callGigaChat, CHAT_URL_PRIMARY } = require('./_lib/gigachat.js');
 
 const REQUEST_TIMEOUT_MS = 12000;
 
@@ -225,6 +226,32 @@ function getSamplingConfig(input) {
 function buildProviderChain() {
   const providers = [];
 
+  if (process.env.GIGACHAT_AUTH_KEY && process.env.GIGACHAT_AUTH_KEY.trim()) {
+    const gigaKey = process.env.GIGACHAT_AUTH_KEY.trim();
+    const gigaScope = (process.env.GIGACHAT_SCOPE || 'GIGACHAT_API_PERS').trim();
+    const customGigaModel = (process.env.GIGACHAT_MODEL || '').trim();
+    providers.push({
+      id: 'gigachat-2',
+      type: 'gigachat',
+      url: CHAT_URL_PRIMARY,
+      model: customGigaModel || 'GigaChat-2',
+      apiKey: gigaKey,
+      scope: gigaScope,
+      timeoutMs: 18000
+    });
+    if (!customGigaModel) {
+      providers.push({
+        id: 'gigachat',
+        type: 'gigachat',
+        url: CHAT_URL_PRIMARY,
+        model: 'GigaChat',
+        apiKey: gigaKey,
+        scope: gigaScope,
+        timeoutMs: 18000
+      });
+    }
+  }
+
   if (
     process.env.YANDEX_API_KEY &&
     process.env.YANDEX_API_KEY.trim() &&
@@ -393,6 +420,10 @@ function extractGeminiUsage(data) {
 }
 
 async function callProvider(provider, systemPrompt, userPrompt, sampling) {
+  if (provider.type === 'gigachat') {
+    return callGigaChat(provider, systemPrompt, userPrompt, sampling);
+  }
+
   const signal = AbortSignal.timeout(provider.timeoutMs || REQUEST_TIMEOUT_MS);
 
   if (provider.type === 'gemini') {
