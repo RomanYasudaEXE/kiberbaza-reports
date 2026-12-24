@@ -1030,13 +1030,21 @@ button {
 
 .submit-row {
   display: flex;
+  align-items: center;
   gap: 8px;
 }
 
-.stop-btn {
+.submit-row .primary-btn {
+  flex: 1 1 auto;
   width: auto;
-  flex-shrink: 0;
+  min-width: 0;
+}
+
+.submit-row .stop-btn {
+  flex: 0 0 auto;
+  width: auto;
   padding: 0 14px;
+  white-space: nowrap;
 }
 
 /* Buttons */
