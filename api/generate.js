@@ -238,17 +238,37 @@ function buildProviderChain() {
   }
 
   if (process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY.trim()) {
+    const openRouterKey = process.env.OPENROUTER_API_KEY.trim();
+    const orHeaders = {
+      'HTTP-Referer': 'https://kiberbaza-reports.vercel.app',
+      'X-Title': 'KiberBaza Reports'
+    };
     providers.push({
       id: 'openrouter',
       type: 'openai-compatible',
       url: 'https://openrouter.ai/api/v1/chat/completions',
       model: 'openrouter/free',
-      apiKey: process.env.OPENROUTER_API_KEY.trim(),
-      timeoutMs: 22000,
-      extraHeaders: {
-        'HTTP-Referer': 'https://kiberbaza-reports.vercel.app',
-        'X-Title': 'KiberBaza Reports'
-      },
+      apiKey: openRouterKey,
+      timeoutMs: 14000,
+      extraHeaders: orHeaders,
+      extraBody: {
+        provider: {
+          sort: 'latency'
+        },
+        reasoning: {
+          effort: 'none',
+          exclude: true
+        }
+      }
+    });
+    providers.push({
+      id: 'openrouter-retry',
+      type: 'openai-compatible',
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      model: 'openrouter/free',
+      apiKey: openRouterKey,
+      timeoutMs: 18000,
+      extraHeaders: orHeaders,
       extraBody: {
         provider: {
           sort: 'latency'
