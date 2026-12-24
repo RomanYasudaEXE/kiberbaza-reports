@@ -1,62 +1,80 @@
 (function () {
   'use strict';
 
+  const D = window.KiberData;
+
   const STORAGE_KEYS = {
     theme: 'kiberbaza_reports_theme',
+    settings: 'kiberbaza_reports_settings',
+    styleProfile: 'kiberbaza_reports_style_profile',
+    guideDismissed: 'kiberbaza_reports_guide_dismissed',
+    sharedPc: 'kiberbaza_reports_shared_pc',
     lesson: 'kiberbaza_reports_lesson',
     history: 'kiberbaza_reports_history',
     roster: 'kiberbaza_reports_roster',
-    aiMode: 'kiberbaza_reports_ai_mode',
-    guideDismissed: 'kiberbaza_reports_guide_dismissed'
+    draft: 'kiberbaza_reports_draft'
   };
 
-  const MODE_TIPS = {
-    lesson: 'Персональный рассказ родителю об одном занятии - модуль и тема сохраняются для всей группы.',
-    module: 'Теплый итог по завершении модуля - подчеркнет пройденный путь и результат ребенка.',
-    student: 'Общий теплый отзыв без привязки к модулю - только про сильные стороны, динамику и характер в работе.',
-    group: 'Живой пост в родительский чат всей группы - имя и пол скрыты, а теги - про командную работу.'
-  };
+  const SENSITIVE_KEYS = ['lesson', 'history', 'roster', 'draft'];
 
-  const MODE_LABELS = {
-    lesson: 'По уроку',
-    module: 'Итог модуля',
-    student: 'О ребенке',
-    group: 'Общий чат'
+  const sessionMemory = {
+    lesson: null,
+    history: [],
+    roster: null,
+    draft: null
   };
-
-  const DETAIL_PLACEHOLDERS = {
-    default: 'Напишите живую деталь или пару черновых фраз - ИИ аккуратно раскроет и улучшит их',
-    student: 'Напишите пару строк о ребенке своими словами - ИИ бережно дополнит и оформит отзыв',
-    manual: 'Напишите текст отзыва полностью самостоятельно - он перенесется в предпросмотр без изменений от ИИ'
-  };
-
-  const MALE_A_YA_NAMES = new Set([
-    'никита', 'илья', 'сава', 'савва', 'даня', 'ваня', 'дима', 'рома',
-    'тема', 'тёма', 'сева', 'сережа', 'серёжа', 'леша', 'лёша', 'костя',
-    'миша', 'паша', 'вася', 'коля', 'петя', 'федя', 'степа', 'стёпа',
-    'гоша', 'гриша', 'вова', 'слава', 'тима', 'витя', 'сеня', 'боря',
-    'толя', 'юра', 'данила', 'лука', 'кузьма', 'фома', 'елисей'
-  ]);
 
   const state = {
     mode: 'lesson',
     gender: 'male',
     aiMode: 'ai',
     length: 'standard',
+    tone: 'natural',
     emojiMode: 'none',
-    positiveTags: new Set(),
-    nuanceTags: new Set(),
+    tutorGender: 'neutral',
+    greeting: 'auto',
+    customGreeting: '',
+    groupOccasion: 'custom',
+    sharedPc: false,
+
+    lessonPositiveTags: new Set(),
+    lessonNuanceTags: new Set(),
     studentPositiveTags: new Set(),
     studentNuanceTags: new Set(),
+    customStudentTags: [],
     groupTags: new Set(),
+    openCategories: new Set(D.STUDENT_CATEGORIES.filter((c) => c.defaultOpen).map((c) => c.id)),
+    allCategoriesShown: false,
+
     roster: [],
+    batchSearch: '',
     editingHistoryId: null,
+    lastDeletedEntry: null,
+    lastClearedSnapshot: null,
+
+    versions: [],
+    versionIndex: -1,
+    hasManualEdits: false,
+    manualCheckpointTimer: null,
+    activeSelection: null,
+
+    styleProfile: null,
+    styleEnabled: false,
+    styleShowAllFields: false,
+
     isGenerating: false,
+    abortController: null,
     clearArmed: false,
     clearTimer: null,
+    wipeArmed: false,
+    wipeTimer: null,
+    styleDeleteArmed: false,
+    styleDeleteTimer: null,
     copyTimer: null,
     saveTimer: null,
-    batchCopyTimer: null
+    batchCopyTimer: null,
+    toastTimer: null,
+    toastAction: null
   };
 
   const els = {
@@ -66,23 +84,40 @@
     genderButtons: document.querySelectorAll('[data-gender]'),
     aiModeButtons: document.querySelectorAll('[data-ai-mode]'),
     lengthButtons: document.querySelectorAll('[data-length]'),
+    toneButtons: document.querySelectorAll('[data-tone]'),
     emojiButtons: document.querySelectorAll('[data-emoji]'),
-    lengthField: document.getElementById('lengthField'),
-    emojiField: document.getElementById('emojiField'),
-    detailLabel: document.getElementById('detailLabel'),
-    chipButtons: document.querySelectorAll('.chip[data-chip-group]'),
+    tutorGenderButtons: document.querySelectorAll('[data-tutor-gender]'),
+
+    sharedPcBanner: document.getElementById('sharedPcBanner'),
+    disableSharedPcBtn: document.getElementById('disableSharedPcBtn'),
+    quickStartBanner: document.getElementById('quickStartBanner'),
+    qsOpenGuideBtn: document.getElementById('qsOpenGuideBtn'),
+    qsDismissBtn: document.getElementById('qsDismissBtn'),
+    modeTipText: document.getElementById('modeTipText'),
+
     studentSection: document.getElementById('studentSection'),
     lessonSection: document.getElementById('lessonSection'),
-    personalChipsSection: document.getElementById('personalChipsSection'),
-    studentGeneralChipsSection: document.getElementById('studentGeneralChipsSection'),
-    groupChipsSection: document.getElementById('groupChipsSection'),
-    kiberonsField: document.getElementById('kiberonsField'),
+    lessonSectionTitle: document.getElementById('lessonSectionTitle'),
+    topicLabel: document.getElementById('topicLabel'),
+    projectNameField: document.getElementById('projectNameField'),
+    groupOccasionSection: document.getElementById('groupOccasionSection'),
+    groupOccasionSelect: document.getElementById('groupOccasionSelect'),
+    groupModuleMirror: document.getElementById('groupModuleMirror'),
+
     studentName: document.getElementById('studentName'),
     moduleInput: document.getElementById('moduleInput'),
     topicInput: document.getElementById('topicInput'),
+    toolsInput: document.getElementById('toolsInput'),
+    projectNameInput: document.getElementById('projectNameInput'),
+    kiberonsField: document.getElementById('kiberonsField'),
     kiberonsInput: document.getElementById('kiberonsInput'),
     projectLinkInput: document.getElementById('projectLinkInput'),
+    detailLabel: document.getElementById('detailLabel'),
     detailInput: document.getElementById('detailInput'),
+    toggleExamplesBtn: document.getElementById('toggleExamplesBtn'),
+    obsExamplesWrap: document.getElementById('obsExamplesWrap'),
+    obsExamplesList: document.getElementById('obsExamplesList'),
+
     toggleRosterBtn: document.getElementById('toggleRosterBtn'),
     rosterPanel: document.getElementById('rosterPanel'),
     rosterInput: document.getElementById('rosterInput'),
@@ -91,46 +126,90 @@
     rosterChips: document.getElementById('rosterChips'),
     rosterClearBtn: document.getElementById('rosterClearBtn'),
     resetStudentBtn: document.getElementById('resetStudentBtn'),
+    clearFormBtn: document.getElementById('clearFormBtn'),
     resetTopicBtn: document.getElementById('resetTopicBtn'),
+
+    studentCategoriesSection: document.getElementById('studentCategoriesSection'),
+    toggleAllCategoriesBtn: document.getElementById('toggleAllCategoriesBtn'),
+    clearStudentTagsBtn: document.getElementById('clearStudentTagsBtn'),
+    selectedStudentTagsBar: document.getElementById('selectedStudentTagsBar'),
+    contradictionWarning: document.getElementById('contradictionWarning'),
+    studentCategoriesList: document.getElementById('studentCategoriesList'),
+    customStudentTagInput: document.getElementById('customStudentTagInput'),
+    addCustomStudentTagBtn: document.getElementById('addCustomStudentTagBtn'),
+
+    lessonChipsSection: document.getElementById('lessonChipsSection'),
+    clearLessonTagsBtn: document.getElementById('clearLessonTagsBtn'),
+    lessonPositiveChips: document.getElementById('lessonPositiveChips'),
+    lessonNuanceChips: document.getElementById('lessonNuanceChips'),
+
+    groupChipsSection: document.getElementById('groupChipsSection'),
+    groupChips: document.getElementById('groupChips'),
+
+    lengthField: document.getElementById('lengthField'),
+    toneRow: document.getElementById('toneRow'),
+    emojiField: document.getElementById('emojiField'),
+    advancedSettingsBtn: document.getElementById('advancedSettingsBtn'),
+    advancedSettingsPanel: document.getElementById('advancedSettingsPanel'),
+    greetingSelect: document.getElementById('greetingSelect'),
+    customGreetingField: document.getElementById('customGreetingField'),
+    customGreetingInput: document.getElementById('customGreetingInput'),
+    sharedPcToggle: document.getElementById('sharedPcToggle'),
+    wipeAllDataBtn: document.getElementById('wipeAllDataBtn'),
+
     formError: document.getElementById('formError'),
     generateBtn: document.getElementById('generateBtn'),
+    stopGenerateBtn: document.getElementById('stopGenerateBtn'),
+
     previewSection: document.getElementById('previewSection'),
     chatAvatar: document.getElementById('chatAvatar'),
     chatTitle: document.getElementById('chatTitle'),
     charCounter: document.getElementById('charCounter'),
+    undoBtn: document.getElementById('undoBtn'),
+    redoBtn: document.getElementById('redoBtn'),
+    versionsBtn: document.getElementById('versionsBtn'),
+    versionsPopover: document.getElementById('versionsPopover'),
+    draftRestoredBar: document.getElementById('draftRestoredBar'),
+    dismissDraftBarBtn: document.getElementById('dismissDraftBarBtn'),
+
     messageBubble: document.getElementById('messageBubble'),
     loadingState: document.getElementById('loadingState'),
     reportOutput: document.getElementById('reportOutput'),
+    manualEditBadge: document.getElementById('manualEditBadge'),
     chatTime: document.getElementById('chatTime'),
+    selectionEditBar: document.getElementById('selectionEditBar'),
+    selectionInfo: document.getElementById('selectionInfo'),
+    selectionActions: document.getElementById('selectionActions'),
+    clearSelectionBarBtn: document.getElementById('clearSelectionBarBtn'),
+
+    similarityNotice: document.getElementById('similarityNotice'),
     previewNotice: document.getElementById('previewNotice'),
     batchSavedBar: document.getElementById('batchSavedBar'),
     batchSavedText: document.getElementById('batchSavedText'),
     quickNextStudentBtn: document.getElementById('quickNextStudentBtn'),
     quickOpenBatchBtn: document.getElementById('quickOpenBatchBtn'),
+
     copyBtn: document.getElementById('copyBtn'),
     copyBtnLabel: document.getElementById('copyBtnLabel'),
-    improveBtn: document.getElementById('improveBtn'),
-    regenerateBtn: document.getElementById('regenerateBtn'),
     saveHistoryBtn: document.getElementById('saveHistoryBtn'),
     saveHistoryBtnLabel: document.getElementById('saveHistoryBtnLabel'),
+    editMenuAnchor: document.getElementById('editMenuAnchor'),
+    editMenuBtn: document.getElementById('editMenuBtn'),
+    editMenuPopover: document.getElementById('editMenuPopover'),
+    regenerateBtn: document.getElementById('regenerateBtn'),
     previewHint: document.getElementById('previewHint'),
+
     themeToggleBtn: document.getElementById('themeToggleBtn'),
-    guideOpenBtn: document.getElementById('guideOpenBtn'),
-    guideCloseBtn: document.getElementById('guideCloseBtn'),
-    guideDoneBtn: document.getElementById('guideDoneBtn'),
-    guideBackdrop: document.getElementById('guideBackdrop'),
-    guideModal: document.getElementById('guideModal'),
-    quickStartBanner: document.getElementById('quickStartBanner'),
-    qsOpenGuideBtn: document.getElementById('qsOpenGuideBtn'),
-    qsDismissBtn: document.getElementById('qsDismissBtn'),
-    modeTipText: document.getElementById('modeTipText'),
     tipTriggers: document.querySelectorAll('.tip-trigger'),
+
     historyOpenBtn: document.getElementById('historyOpenBtn'),
     historyCloseBtn: document.getElementById('historyCloseBtn'),
     historyCountBadge: document.getElementById('historyCountBadge'),
     drawerBackdrop: document.getElementById('drawerBackdrop'),
     historyDrawer: document.getElementById('historyDrawer'),
     historyDateLabel: document.getElementById('historyDateLabel'),
+    batchSearchBar: document.getElementById('batchSearchBar'),
+    batchSearchInput: document.getElementById('batchSearchInput'),
     batchToolbar: document.getElementById('batchToolbar'),
     batchSelectedInfo: document.getElementById('batchSelectedInfo'),
     batchToggleAllBtn: document.getElementById('batchToggleAllBtn'),
@@ -138,82 +217,63 @@
     copyBatchBtn: document.getElementById('copyBatchBtn'),
     copyBatchBtnLabel: document.getElementById('copyBatchBtnLabel'),
     downloadBatchBtn: document.getElementById('downloadBatchBtn'),
-    clearShiftBtn: document.getElementById('clearShiftBtn')
+    clearShiftBtn: document.getElementById('clearShiftBtn'),
+
+    styleOpenBtn: document.getElementById('styleOpenBtn'),
+    styleActiveDot: document.getElementById('styleActiveDot'),
+    styleBackdrop: document.getElementById('styleBackdrop'),
+    styleModal: document.getElementById('styleModal'),
+    styleCloseBtn: document.getElementById('styleCloseBtn'),
+    styleEnabledToggle: document.getElementById('styleEnabledToggle'),
+    styleSamplesInput: document.getElementById('styleSamplesInput'),
+    analyzeStyleBtn: document.getElementById('analyzeStyleBtn'),
+    styleAnalyzeStatus: document.getElementById('styleAnalyzeStatus'),
+    styleProfileSection: document.getElementById('styleProfileSection'),
+    toggleStyleDetailsBtn: document.getElementById('toggleStyleDetailsBtn'),
+    styleProfileForm: document.getElementById('styleProfileForm'),
+    previewStyleBtn: document.getElementById('previewStyleBtn'),
+    stylePreviewOutput: document.getElementById('stylePreviewOutput'),
+    saveStyleProfileBtn: document.getElementById('saveStyleProfileBtn'),
+    exportStyleBtn: document.getElementById('exportStyleBtn'),
+    importStyleBtn: document.getElementById('importStyleBtn'),
+    importStyleFile: document.getElementById('importStyleFile'),
+    resetStyleBtn: document.getElementById('resetStyleBtn'),
+
+    guideOpenBtn: document.getElementById('guideOpenBtn'),
+    guideCloseBtn: document.getElementById('guideCloseBtn'),
+    guideDoneBtn: document.getElementById('guideDoneBtn'),
+    guideBackdrop: document.getElementById('guideBackdrop'),
+    guideModal: document.getElementById('guideModal'),
+
+    appToast: document.getElementById('appToast'),
+    appToastText: document.getElementById('appToastText'),
+    appToastActionBtn: document.getElementById('appToastActionBtn')
   };
 
-  function sanitizeReportText(text, emojiMode) {
-    if (typeof text !== 'string') {
-      return '';
-    }
-
-    let cleaned = text.replace(/\r\n?/g, '\n');
-    cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-
-    if (
-      (cleaned.startsWith('"') && cleaned.endsWith('"')) ||
-      (cleaned.startsWith('«') && cleaned.endsWith('»')) ||
-      (cleaned.startsWith("'") && cleaned.endsWith("'"))
-    ) {
-      cleaned = cleaned.slice(1, -1).trim();
-    }
-
-    cleaned = cleaned.replace(/[\u2014\u2013\u2015]/g, '-');
-    cleaned = cleaned.replace(/^#{1,6}\s+/gm, '');
-    cleaned = cleaned.replace(/\*\*/g, '');
-    cleaned = cleaned.replace(/__/g, '');
-    cleaned = cleaned.replace(/`/g, '');
-
-    if (emojiMode === 'none') {
-      cleaned = cleaned
-        .replace(/\p{Extended_Pictographic}/gu, '')
-        .replace(/[\uFE0F\u200D]/g, '');
-    }
-
-    cleaned = cleaned
-      .split('\n')
-      .map((line) => line.replace(/[ \t]{2,}/g, ' ').trim())
-      .join('\n');
-
-    cleaned = cleaned.replace(/\n{3,}/g, '\n\n').trim();
-    return cleaned;
-  }
+  /* -------------------- Utilities & Storage -------------------- */
 
   function getTodayKey() {
     const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }
 
   function formatDisplayDate(isoDate) {
     const parts = String(isoDate || '').split('-');
-    if (parts.length !== 3) return isoDate;
-    return `${parts[2]}.${parts[1]}.${parts[0]}`;
+    return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : isoDate;
   }
 
   function getCurrentTime() {
     const now = new Date();
-    const hh = String(now.getHours()).padStart(2, '0');
-    const mm = String(now.getMinutes()).padStart(2, '0');
-    return `${hh}:${mm}`;
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
   }
 
   function normalizeNameKey(name) {
-    return String(name || '').trim().toLowerCase();
+    return D.extractFirstNameOnly(name).toLowerCase();
   }
 
-  function guessGenderFromName(name) {
-    const firstWord = normalizeNameKey(name).split(/\s+/)[0] || '';
-    if (!firstWord) return 'male';
-    if (MALE_A_YA_NAMES.has(firstWord)) return 'male';
-    if (firstWord.endsWith('а') || firstWord.endsWith('я')) return 'female';
-    return 'male';
-  }
-
-  function readStorage(key, fallback) {
+  function readPref(key, fallback) {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = localStorage.getItem(STORAGE_KEYS[key]);
       if (raw === null) return fallback;
       return JSON.parse(raw);
     } catch (_) {
@@ -221,23 +281,82 @@
     }
   }
 
-  function writeStorage(key, value) {
+  function writePref(key, value) {
     try {
-      localStorage.setItem(key, JSON.stringify(value));
+      localStorage.setItem(STORAGE_KEYS[key], JSON.stringify(value));
     } catch (_) {
-      // Ignore storage quota errors
+      // ignore storage errors
     }
   }
 
+  function readSensitive(key, fallback) {
+    if (state.sharedPc) {
+      return sessionMemory[key] !== null && sessionMemory[key] !== undefined
+        ? sessionMemory[key]
+        : fallback;
+    }
+    return readPref(key, fallback);
+  }
+
+  function writeSensitive(key, value) {
+    sessionMemory[key] = value;
+    if (state.sharedPc) return;
+    writePref(key, value);
+  }
+
+  function removeSensitiveFromDisk() {
+    SENSITIVE_KEYS.forEach((k) => {
+      try {
+        localStorage.removeItem(STORAGE_KEYS[k]);
+      } catch (_) {
+        // ignore
+      }
+    });
+  }
+
+  function showToast(text, actionLabel, actionFn) {
+    els.appToastText.textContent = text;
+    if (actionLabel && typeof actionFn === 'function') {
+      els.appToastActionBtn.textContent = actionLabel;
+      els.appToastActionBtn.hidden = false;
+      state.toastAction = actionFn;
+    } else {
+      els.appToastActionBtn.hidden = true;
+      state.toastAction = null;
+    }
+    els.appToast.hidden = false;
+    if (state.toastTimer) clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      els.appToast.hidden = true;
+      state.toastAction = null;
+    }, actionLabel ? 5500 : 2800);
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+    const helper = document.createElement('textarea');
+    helper.value = text;
+    helper.setAttribute('readonly', '');
+    helper.style.position = 'fixed';
+    helper.style.top = '-9999px';
+    document.body.appendChild(helper);
+    helper.select();
+    document.execCommand('copy');
+    document.body.removeChild(helper);
+  }
+
+  /* -------------------- Theme & Preferences -------------------- */
+
   function initTheme() {
-    let saved = 'light';
+    let saved = 'dark';
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.theme);
-      if (raw === 'dark' || raw === 'light') {
-        saved = raw;
-      }
+      if (raw === 'light' || raw === 'dark') saved = raw;
     } catch (_) {
-      saved = 'light';
+      saved = 'dark';
     }
     applyTheme(saved);
   }
@@ -247,37 +366,468 @@
     try {
       localStorage.setItem(STORAGE_KEYS.theme, theme);
     } catch (_) {
-      // Ignore storage errors
+      // ignore
     }
   }
 
+  function initSettings() {
+    state.sharedPc = Boolean(readPref('sharedPc', false));
+    els.sharedPcToggle.checked = state.sharedPc;
+    els.sharedPcBanner.hidden = !state.sharedPc;
+
+    const saved = readPref('settings', null);
+    if (saved && typeof saved === 'object') {
+      if (saved.aiMode === 'manual' || saved.aiMode === 'ai') state.aiMode = saved.aiMode;
+      if (['short', 'standard', 'detailed'].includes(saved.length)) state.length = saved.length;
+      if (['restrained', 'natural', 'warm', 'my_style'].includes(saved.tone)) state.tone = saved.tone;
+      if (['none', 'moderate', 'my_style'].includes(saved.emojiMode)) state.emojiMode = saved.emojiMode;
+      if (['male', 'female', 'neutral'].includes(saved.tutorGender)) state.tutorGender = saved.tutorGender;
+      if (['auto', 'zdravstvuyte', 'dobry_den', 'dobry_vecher', 'none', 'custom'].includes(saved.greeting)) {
+        state.greeting = saved.greeting;
+      }
+      if (typeof saved.customGreeting === 'string') {
+        state.customGreeting = saved.customGreeting;
+      }
+    }
+
+    setAiMode(state.aiMode, false);
+    setLength(state.length, false);
+    setTone(state.tone, false);
+    setEmojiMode(state.emojiMode, false);
+    setTutorGender(state.tutorGender, false);
+    els.greetingSelect.value = state.greeting;
+    els.customGreetingInput.value = state.customGreeting;
+    els.customGreetingField.hidden = state.greeting !== 'custom';
+  }
+
+  function persistSettings() {
+    writePref('settings', {
+      aiMode: state.aiMode,
+      length: state.length,
+      tone: state.tone,
+      emojiMode: state.emojiMode,
+      tutorGender: state.tutorGender,
+      greeting: state.greeting,
+      customGreeting: state.customGreeting
+    });
+  }
+
+  function setSharedPcMode(enabled) {
+    state.sharedPc = Boolean(enabled);
+    els.sharedPcToggle.checked = state.sharedPc;
+    els.sharedPcBanner.hidden = !state.sharedPc;
+    writePref('sharedPc', state.sharedPc);
+
+    if (state.sharedPc) {
+      removeSensitiveFromDisk();
+      showToast('Режим общего компьютера включён - личные данные детей удалены из памяти браузера.');
+    } else {
+      persistLessonStorage();
+      persistRosterStorage();
+      saveTodayHistory(loadTodayHistory());
+      showToast('Обычный режим включён - черновики и пачка снова сохраняются в браузере.');
+    }
+  }
+
+  /* -------------------- Static UI Builders -------------------- */
+
+  function buildStaticLists() {
+    // Group occasions
+    els.groupOccasionSelect.innerHTML = '';
+    D.GROUP_OCCASIONS.forEach((occ) => {
+      const opt = document.createElement('option');
+      opt.value = occ.id;
+      opt.textContent = occ.label;
+      els.groupOccasionSelect.appendChild(opt);
+    });
+
+    // Observation examples
+    els.obsExamplesList.innerHTML = '';
+    D.OBSERVATION_EXAMPLES.forEach((example) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'obs-example-btn';
+      btn.textContent = example;
+      btn.addEventListener('click', () => {
+        const current = els.detailInput.value.trim();
+        els.detailInput.value = current ? `${current}. ${example}` : example;
+        els.detailInput.focus();
+        saveDraftDebounced();
+      });
+      els.obsExamplesList.appendChild(btn);
+    });
+
+    // Lesson positive & nuance chips
+    renderSimpleChips(els.lessonPositiveChips, D.LESSON_POSITIVE_TAGS, state.lessonPositiveTags, false, updateLessonTagsUI);
+    renderSimpleChips(els.lessonNuanceChips, D.LESSON_NUANCE_TAGS, state.lessonNuanceTags, true, updateLessonTagsUI);
+    renderSimpleChips(els.groupChips, D.GROUP_TAGS, state.groupTags, false, () => {});
+
+    // 11 Smart Edit Actions menu
+    els.editMenuPopover.innerHTML = '';
+    D.EDIT_ACTIONS.forEach((act) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'menu-item-btn';
+      btn.setAttribute('role', 'menuitem');
+      btn.textContent = act.label;
+      btn.addEventListener('click', () => {
+        closeEditMenu();
+        runEditAction(act.id);
+      });
+      els.editMenuPopover.appendChild(btn);
+    });
+
+    // Selection contextual actions (7 most relevant for fragments)
+    const selectionActionIds = ['improve', 'more_natural', 'shorten', 'simplify', 'fix_errors', 'rephrase', 'less_praise'];
+    els.selectionActions.innerHTML = '';
+    selectionActionIds.forEach((id) => {
+      const act = D.EDIT_ACTIONS.find((a) => a.id === id);
+      if (!act) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'selection-act-btn';
+      btn.textContent = act.short;
+      btn.addEventListener('click', () => runSelectionEdit(act.id));
+      els.selectionActions.appendChild(btn);
+    });
+
+    // Student 6 categories accordion
+    renderStudentCategories();
+  }
+
+  function renderSimpleChips(container, tags, targetSet, isSoft, onChange) {
+    container.innerHTML = '';
+    tags.forEach((tag) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = isSoft ? 'chip chip-soft' : 'chip';
+      btn.dataset.value = tag;
+      btn.setAttribute('aria-pressed', String(targetSet.has(tag)));
+      if (targetSet.has(tag)) btn.classList.add('is-selected');
+      btn.textContent = tag;
+      btn.addEventListener('click', () => {
+        if (targetSet.has(tag)) {
+          targetSet.delete(tag);
+          btn.classList.remove('is-selected');
+          btn.setAttribute('aria-pressed', 'false');
+        } else {
+          targetSet.add(tag);
+          btn.classList.add('is-selected');
+          btn.setAttribute('aria-pressed', 'true');
+        }
+        onChange();
+      });
+      container.appendChild(btn);
+    });
+  }
+
+  function updateLessonTagsUI() {
+    const count = state.lessonPositiveTags.size + state.lessonNuanceTags.size;
+    els.clearLessonTagsBtn.hidden = count === 0;
+  }
+
+  function renderStudentCategories() {
+    els.studentCategoriesList.innerHTML = '';
+
+    D.STUDENT_CATEGORIES.forEach((cat) => {
+      const targetSet = cat.kind === 'nuance' ? state.studentNuanceTags : state.studentPositiveTags;
+      const selectedInCat = cat.tags.filter((t) => targetSet.has(t)).length;
+      const isOpen = state.allCategoriesShown || state.openCategories.has(cat.id);
+
+      const box = document.createElement('div');
+      box.className = isOpen ? 'cat-box is-open' : 'cat-box';
+
+      const header = document.createElement('button');
+      header.type = 'button';
+      header.className = 'cat-header';
+      header.setAttribute('aria-expanded', String(isOpen));
+
+      const left = document.createElement('span');
+      left.className = 'cat-header-left';
+      const titleSpan = document.createElement('span');
+      titleSpan.textContent = cat.title;
+      left.appendChild(titleSpan);
+      if (selectedInCat > 0) {
+        const badge = document.createElement('span');
+        badge.className = 'cat-count';
+        badge.textContent = String(selectedInCat);
+        left.appendChild(badge);
+      }
+
+      header.appendChild(left);
+      header.insertAdjacentHTML(
+        'beforeend',
+        '<svg class="icon icon-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"></path></svg>'
+      );
+
+      header.addEventListener('click', () => {
+        if (state.openCategories.has(cat.id)) {
+          state.openCategories.delete(cat.id);
+          state.allCategoriesShown = false;
+        } else {
+          state.openCategories.add(cat.id);
+        }
+        renderStudentCategories();
+      });
+
+      const body = document.createElement('div');
+      body.className = 'cat-body';
+      body.hidden = !isOpen;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'chips-wrap';
+      cat.tags.forEach((tag) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = cat.kind === 'nuance' ? 'chip chip-soft' : 'chip';
+        const isSel = targetSet.has(tag);
+        if (isSel) btn.classList.add('is-selected');
+        btn.setAttribute('aria-pressed', String(isSel));
+        btn.textContent = tag;
+        btn.addEventListener('click', () => {
+          if (targetSet.has(tag)) {
+            targetSet.delete(tag);
+          } else {
+            targetSet.add(tag);
+          }
+          renderStudentCategories();
+          renderSelectedStudentTags();
+        });
+        wrap.appendChild(btn);
+      });
+
+      body.appendChild(wrap);
+      box.appendChild(header);
+      box.appendChild(body);
+      els.studentCategoriesList.appendChild(box);
+    });
+
+    els.toggleAllCategoriesBtn.textContent = state.allCategoriesShown
+      ? 'Свернуть редкие'
+      : 'Показать все категории';
+    renderSelectedStudentTags();
+  }
+
+  function renderSelectedStudentTags() {
+    const positives = Array.from(state.studentPositiveTags);
+    const nuances = Array.from(state.studentNuanceTags);
+    const all = positives.concat(nuances);
+
+    els.clearStudentTagsBtn.hidden = all.length === 0;
+    els.selectedStudentTagsBar.hidden = all.length === 0;
+    els.selectedStudentTagsBar.innerHTML = '';
+
+    all.forEach((tag) => {
+      const isNuance = state.studentNuanceTags.has(tag);
+      const pill = document.createElement('span');
+      pill.className = isNuance ? 'selected-pill is-nuance' : 'selected-pill';
+      const txt = document.createElement('span');
+      txt.textContent = tag;
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.className = 'selected-pill-x';
+      removeBtn.setAttribute('aria-label', `Убрать ${tag}`);
+      removeBtn.textContent = '×';
+      removeBtn.addEventListener('click', () => {
+        state.studentPositiveTags.delete(tag);
+        state.studentNuanceTags.delete(tag);
+        renderStudentCategories();
+      });
+      pill.appendChild(txt);
+      pill.appendChild(removeBtn);
+      els.selectedStudentTagsBar.appendChild(pill);
+    });
+
+    const warnings = D.findContradictions(all);
+    if (warnings.length > 0) {
+      els.contradictionWarning.textContent = `Обратите внимание - выбраны противоречивые характеристики: ${warnings.join('; ')}. Проверьте перед генерацией.`;
+      els.contradictionWarning.hidden = false;
+    } else {
+      els.contradictionWarning.hidden = true;
+      els.contradictionWarning.textContent = '';
+    }
+  }
+
+  function addCustomStudentTag() {
+    const val = els.customStudentTagInput.value.trim().slice(0, 100);
+    if (!val) return;
+    state.studentPositiveTags.add(val);
+    if (!state.customStudentTags.includes(val)) {
+      state.customStudentTags.push(val);
+    }
+    els.customStudentTagInput.value = '';
+    renderSelectedStudentTags();
+  }
+
+  /* -------------------- Mode & Control State -------------------- */
+
+  function updateDetailPlaceholder() {
+    if (state.aiMode === 'manual') {
+      els.detailLabel.textContent = 'Текст отзыва (вручную)';
+      els.detailInput.placeholder = 'Напишите текст сообщения самостоятельно - он перенесётся в предпросмотр без участия ИИ.';
+      return;
+    }
+    els.detailLabel.textContent = state.mode === 'group' ? 'Детали сообщения' : 'Ваши наблюдения';
+    els.detailInput.placeholder =
+      state.mode === 'group'
+        ? 'Напишите, что именно важно передать родителям: время, детали занятия, итоги или просьбу.'
+        : 'Вспомните что-нибудь конкретное с занятий. Чем ребёнок удивил? Что придумал самостоятельно? Что раньше не получалось, а теперь получается? Пишите своими словами, можно с ошибками. ИИ поможет оформить мысль.';
+  }
+
+  function setMode(nextMode) {
+    state.mode = nextMode;
+    els.modeButtons.forEach((btn) => {
+      const active = btn.dataset.mode === nextMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+
+    const isGroup = nextMode === 'group';
+    const isStudent = nextMode === 'student';
+    const isModule = nextMode === 'module';
+
+    els.studentSection.hidden = isGroup;
+    els.lessonSection.hidden = isStudent || isGroup;
+    els.groupOccasionSection.hidden = !isGroup;
+    els.projectNameField.hidden = !isModule;
+    els.lessonSectionTitle.textContent = isModule ? 'Учебный модуль' : 'Занятие';
+    els.topicLabel.textContent = isModule ? 'Изученные темы' : 'Что делали на уроке';
+
+    els.studentCategoriesSection.hidden = !isStudent;
+    els.lessonChipsSection.hidden = isStudent || isGroup;
+    els.groupChipsSection.hidden = !isGroup;
+    els.kiberonsField.hidden = isStudent;
+    els.toggleExamplesBtn.hidden = isGroup;
+    if (isGroup) {
+      els.obsExamplesWrap.hidden = true;
+      els.toggleExamplesBtn.setAttribute('aria-expanded', 'false');
+    }
+
+    if (els.modeTipText && D.MODE_TIPS[nextMode]) {
+      els.modeTipText.textContent = D.MODE_TIPS[nextMode];
+    }
+
+    updateDetailPlaceholder();
+    hideFormError();
+    updateChatHeader();
+  }
+
+  function setGender(nextGender) {
+    state.gender = nextGender === 'female' ? 'female' : 'male';
+    els.genderButtons.forEach((btn) => {
+      const active = btn.dataset.gender === state.gender;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+  }
+
+  function setAiMode(nextAiMode, persist) {
+    state.aiMode = nextAiMode === 'manual' ? 'manual' : 'ai';
+    const isManual = state.aiMode === 'manual';
+
+    els.aiModeButtons.forEach((btn) => {
+      const active = btn.dataset.aiMode === state.aiMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+
+    els.lengthField.hidden = isManual;
+    els.toneRow.hidden = isManual;
+    els.emojiField.hidden = isManual;
+    els.editMenuAnchor.hidden = isManual;
+    els.regenerateBtn.hidden = isManual;
+    if (isManual) {
+      els.selectionEditBar.hidden = true;
+    }
+
+    if (!state.isGenerating) {
+      els.generateBtn.querySelector('.btn-label').textContent = isManual
+        ? 'Перенести в предпросмотр'
+        : 'Собрать отчёт';
+    }
+
+    els.previewHint.textContent = isManual
+      ? 'Помощь ИИ отключена - пишите текст сами прямо в пузыре и добавляйте в пачку.'
+      : 'Выделите любой фрагмент в пузыре, чтобы отредактировать только его. Все версии сохраняются для отмены.';
+
+    updateDetailPlaceholder();
+    hideFormError();
+    if (persist !== false) persistSettings();
+  }
+
+  function setLength(nextLength, persist) {
+    state.length = nextLength;
+    els.lengthButtons.forEach((btn) => {
+      const active = btn.dataset.length === nextLength;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (persist !== false) persistSettings();
+  }
+
+  function setTone(nextTone, persist) {
+    state.tone = nextTone;
+    els.toneButtons.forEach((btn) => {
+      const active = btn.dataset.tone === nextTone;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (nextTone === 'my_style' && !state.styleProfile && persist !== false) {
+      showToast('Профиль «Мой стиль» ещё не создан - откройте «Мой стиль» в шапке.', 'Открыть', openStyleModal);
+    }
+    if (persist !== false) persistSettings();
+  }
+
+  function setEmojiMode(nextEmojiMode, persist) {
+    state.emojiMode = nextEmojiMode;
+    els.emojiButtons.forEach((btn) => {
+      const active = btn.dataset.emoji === nextEmojiMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (persist !== false) persistSettings();
+  }
+
+  function setTutorGender(nextTutorGender, persist) {
+    state.tutorGender = nextTutorGender;
+    els.tutorGenderButtons.forEach((btn) => {
+      const active = btn.dataset.tutorGender === nextTutorGender;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    if (persist !== false) persistSettings();
+  }
+
+  /* -------------------- Lesson & Roster Persistence -------------------- */
+
   function initLessonStorage() {
-    const saved = readStorage(STORAGE_KEYS.lesson, null);
+    const saved = readSensitive('lesson', null);
     if (saved && typeof saved === 'object') {
       if (typeof saved.module === 'string') {
         els.moduleInput.value = saved.module;
+        els.groupModuleMirror.value = saved.module;
       }
-      if (typeof saved.topic === 'string') {
-        els.topicInput.value = saved.topic;
-      }
+      if (typeof saved.topic === 'string') els.topicInput.value = saved.topic;
+      if (typeof saved.tools === 'string') els.toolsInput.value = saved.tools;
+      if (typeof saved.projectName === 'string') els.projectNameInput.value = saved.projectName;
     }
   }
 
   function persistLessonStorage() {
-    writeStorage(STORAGE_KEYS.lesson, {
+    writeSensitive('lesson', {
       module: els.moduleInput.value,
-      topic: els.topicInput.value
+      topic: els.topicInput.value,
+      tools: els.toolsInput.value,
+      projectName: els.projectNameInput.value
     });
   }
 
   function initRosterStorage() {
     const today = getTodayKey();
-    const saved = readStorage(STORAGE_KEYS.roster, null);
+    const saved = readSensitive('roster', null);
     if (saved && saved.date === today && Array.isArray(saved.names) && saved.names.length > 0) {
       state.roster = saved.names.filter((n) => typeof n === 'string' && n.trim());
-      if (state.roster.length > 0) {
-        setRosterPanelOpen(true);
-      }
+      if (state.roster.length > 0) setRosterPanelOpen(true);
     } else {
       state.roster = [];
     }
@@ -285,10 +835,7 @@
   }
 
   function persistRosterStorage() {
-    writeStorage(STORAGE_KEYS.roster, {
-      date: getTodayKey(),
-      names: state.roster
-    });
+    writeSensitive('roster', { date: getTodayKey(), names: state.roster });
   }
 
   function setRosterPanelOpen(open) {
@@ -310,7 +857,7 @@
   function addNamesToRoster(rawInput) {
     const parts = String(rawInput || '')
       .split(/[,;\n]+/)
-      .map((item) => item.trim())
+      .map((item) => D.extractFirstNameOnly(item))
       .filter(Boolean);
 
     if (parts.length === 0) return;
@@ -322,8 +869,8 @@
       const key = normalizeNameKey(name);
       if (!existing.has(key)) {
         existing.add(key);
-        state.roster.push(name.slice(0, 60));
-        if (!firstAdded) firstAdded = name.slice(0, 60);
+        state.roster.push(name);
+        if (!firstAdded) firstAdded = name;
       }
     });
 
@@ -339,14 +886,14 @@
   function selectStudentFromRoster(name, clearDraft) {
     if (clearDraft) {
       resetStudentControlsOnly();
-      els.reportOutput.value = '';
+      resetPreviewVersions('');
       hideBatchSavedBar();
       showPreviewNotice('', false);
-      updateOutputState();
+      hideSimilarityNotice();
     }
     state.editingHistoryId = null;
     els.studentName.value = name;
-    setGender(guessGenderFromName(name));
+    setGender(D.guessGenderFromName(name));
     hideFormError();
     updateChatHeader();
     renderRoster();
@@ -356,7 +903,6 @@
     const hasNames = state.roster.length > 0;
     els.rosterListWrap.hidden = !hasNames;
     els.rosterChips.innerHTML = '';
-
     if (!hasNames) return;
 
     const doneSet = getDoneStudentSet(items);
@@ -374,13 +920,11 @@
       if (isDone) btn.classList.add('is-done');
       if (isCurrent) btn.classList.add('is-current');
       btn.setAttribute('role', 'listitem');
-      btn.title = isDone ? 'Отчет уже в пачке' : 'Выбрать ученика';
+      btn.title = isDone ? 'Отчёт уже в пачке' : 'Выбрать ученика';
 
       if (isDone) {
-        btn.innerHTML =
-          '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>';
+        btn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>';
       }
-
       const label = document.createElement('span');
       label.textContent = name;
       btn.appendChild(label);
@@ -389,184 +933,114 @@
         const isSwitching = normalizeNameKey(els.studentName.value) !== key;
         selectStudentFromRoster(name, isSwitching);
       });
-
       fragment.appendChild(btn);
     });
 
     els.rosterChips.appendChild(fragment);
   }
 
-  function updateChatHeader() {
-    if (state.mode === 'group') {
-      els.chatAvatar.textContent = 'Г';
-      els.chatTitle.textContent = 'Чат группы';
-      return;
-    }
+  /* -------------------- Draft Autosave & Recovery -------------------- */
 
-    const name = els.studentName.value.trim();
-    const firstChar = name ? name.charAt(0).toUpperCase() : 'У';
-    els.chatAvatar.textContent = firstChar;
-    els.chatTitle.textContent = name ? `Родитель · ${name}` : 'Родитель · Ученик';
-  }
-
-  function initAiMode() {
-    let saved = 'ai';
-    try {
-      const raw = localStorage.getItem(STORAGE_KEYS.aiMode);
-      if (raw === 'manual' || raw === 'ai') {
-        saved = raw;
+  let draftTimer = null;
+  function saveDraftDebounced() {
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      const text = els.reportOutput.value;
+      const detail = els.detailInput.value;
+      const studentName = els.studentName.value;
+      if (!text.trim() && !detail.trim() && !studentName.trim()) {
+        writeSensitive('draft', null);
+        return;
       }
-    } catch (_) {
-      saved = 'ai';
-    }
-    setAiMode(saved, false);
+      writeSensitive('draft', {
+        date: getTodayKey(),
+        mode: state.mode,
+        studentName,
+        gender: state.gender,
+        detail,
+        text
+      });
+    }, 350);
   }
 
-  function updateDetailPlaceholder() {
-    if (state.aiMode === 'manual') {
-      els.detailLabel.textContent = 'Текст отзыва (вручную)';
-      els.detailInput.placeholder = DETAIL_PLACEHOLDERS.manual;
-      return;
+  function initDraftRecovery() {
+    if (state.sharedPc) return;
+    const saved = readSensitive('draft', null);
+    if (!saved || saved.date !== getTodayKey()) return;
+    if (!saved.text && !saved.detail) return;
+
+    if (saved.mode && D.MODE_LABELS[saved.mode]) setMode(saved.mode);
+    if (saved.studentName) els.studentName.value = saved.studentName;
+    if (saved.gender) setGender(saved.gender);
+    if (saved.detail) els.detailInput.value = saved.detail;
+    if (saved.text) {
+      resetPreviewVersions(saved.text, 'Черновик');
     }
-    els.detailLabel.textContent = 'Свои строчки или живая деталь';
-    els.detailInput.placeholder =
-      state.mode === 'student' ? DETAIL_PLACEHOLDERS.student : DETAIL_PLACEHOLDERS.default;
-  }
-
-  function setAiMode(nextAiMode, persist) {
-    state.aiMode = nextAiMode === 'manual' ? 'manual' : 'ai';
-    const isManual = state.aiMode === 'manual';
-
-    els.aiModeButtons.forEach((btn) => {
-      const active = btn.dataset.aiMode === state.aiMode;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-
-    els.lengthField.hidden = isManual;
-    els.emojiField.hidden = isManual;
-    els.improveBtn.hidden = isManual;
-    els.regenerateBtn.hidden = isManual;
-
-    if (!state.isGenerating) {
-      els.generateBtn.querySelector('.btn-label').textContent = isManual
-        ? 'Перенести в предпросмотр'
-        : 'Собрать отчет';
-    }
-
-    els.reportOutput.placeholder = isManual
-      ? 'Помощь ИИ отключена. Пишите свой текст прямо в этом пузыре или соберите его из поля слева - и сразу добавляйте в пачку.'
-      : 'Здесь появится готовый отчет. Можно собрать его через ИИ слева или написать свои строчки прямо здесь - затем улучшить их через ИИ или сразу добавить в пачку.';
-
-    els.previewHint.textContent = isManual
-      ? 'Помощь ИИ отключена - текст остается полностью вашим. Пишите прямо в пузыре и добавляйте в пачку.'
-      : 'Пишите или правьте текст прямо в пузыре. Кнопка «Улучшить с ИИ» дополнит ваши строчки, а режим «Вручную» отключит ИИ полностью.';
-
-    updateDetailPlaceholder();
-    hideFormError();
-
-    if (persist !== false) {
-      try {
-        localStorage.setItem(STORAGE_KEYS.aiMode, state.aiMode);
-      } catch (_) {
-        // Ignore storage errors
-      }
-    }
-  }
-
-  function setMode(nextMode) {
-    state.mode = nextMode;
-    els.modeButtons.forEach((btn) => {
-      const active = btn.dataset.mode === nextMode;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-selected', String(active));
-    });
-
-    const isGroup = nextMode === 'group';
-    const isStudentGeneral = nextMode === 'student';
-
-    els.studentSection.hidden = isGroup;
-    els.lessonSection.hidden = isStudentGeneral;
-    els.personalChipsSection.hidden = isGroup || isStudentGeneral;
-    els.studentGeneralChipsSection.hidden = !isStudentGeneral;
-    els.groupChipsSection.hidden = !isGroup;
-    els.kiberonsField.hidden = isStudentGeneral;
-    if (els.modeTipText && MODE_TIPS[nextMode]) {
-      els.modeTipText.textContent = MODE_TIPS[nextMode];
-    }
-    updateDetailPlaceholder();
-
-    hideFormError();
     updateChatHeader();
+    els.draftRestoredBar.hidden = false;
   }
 
-  function setGender(nextGender) {
-    state.gender = nextGender;
-    els.genderButtons.forEach((btn) => {
-      const active = btn.dataset.gender === nextGender;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-  }
-
-  function setLength(nextLength) {
-    state.length = nextLength;
-    els.lengthButtons.forEach((btn) => {
-      const active = btn.dataset.length === nextLength;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-  }
-
-  function setEmojiMode(nextEmojiMode) {
-    state.emojiMode = nextEmojiMode;
-    els.emojiButtons.forEach((btn) => {
-      const active = btn.dataset.emoji === nextEmojiMode;
-      btn.classList.toggle('is-active', active);
-      btn.setAttribute('aria-pressed', String(active));
-    });
-  }
-
-  function toggleChip(btn) {
-    const group = btn.dataset.chipGroup;
-    const value = btn.dataset.value;
-    const targetSet =
-      group === 'positive'
-        ? state.positiveTags
-        : group === 'nuance'
-        ? state.nuanceTags
-        : group === 'studentPositive'
-        ? state.studentPositiveTags
-        : group === 'studentNuance'
-        ? state.studentNuanceTags
-        : state.groupTags;
-
-    if (targetSet.has(value)) {
-      targetSet.delete(value);
-      btn.classList.remove('is-selected');
-      btn.setAttribute('aria-pressed', 'false');
-    } else {
-      targetSet.add(value);
-      btn.classList.add('is-selected');
-      btn.setAttribute('aria-pressed', 'true');
-    }
-  }
+  /* -------------------- Form Reset & Undo -------------------- */
 
   function resetStudentControlsOnly() {
     els.studentName.value = '';
     els.kiberonsInput.value = '';
     els.projectLinkInput.value = '';
     els.detailInput.value = '';
-    state.positiveTags.clear();
-    state.nuanceTags.clear();
+    state.lessonPositiveTags.clear();
+    state.lessonNuanceTags.clear();
     state.studentPositiveTags.clear();
     state.studentNuanceTags.clear();
+    renderSimpleChips(els.lessonPositiveChips, D.LESSON_POSITIVE_TAGS, state.lessonPositiveTags, false, updateLessonTagsUI);
+    renderSimpleChips(els.lessonNuanceChips, D.LESSON_NUANCE_TAGS, state.lessonNuanceTags, true, updateLessonTagsUI);
+    updateLessonTagsUI();
+    renderStudentCategories();
+  }
 
-    els.chipButtons.forEach((btn) => {
-      if (btn.dataset.chipGroup !== 'group') {
-        btn.classList.remove('is-selected');
-        btn.setAttribute('aria-pressed', 'false');
-      }
+  function clearFormWithUndo() {
+    state.lastClearedSnapshot = {
+      studentName: els.studentName.value,
+      gender: state.gender,
+      kiberons: els.kiberonsInput.value,
+      projectLink: els.projectLinkInput.value,
+      detail: els.detailInput.value,
+      lessonPositive: Array.from(state.lessonPositiveTags),
+      lessonNuance: Array.from(state.lessonNuanceTags),
+      studentPositive: Array.from(state.studentPositiveTags),
+      studentNuance: Array.from(state.studentNuanceTags),
+      outputText: els.reportOutput.value
+    };
+
+    state.editingHistoryId = null;
+    resetStudentControlsOnly();
+    resetPreviewVersions('');
+    hideBatchSavedBar();
+    hideSimilarityNotice();
+    showPreviewNotice('', false);
+    updateChatHeader();
+    renderRoster();
+    writeSensitive('draft', null);
+
+    showToast('Данные ученика очищены.', 'Отменить', () => {
+      const snap = state.lastClearedSnapshot;
+      if (!snap) return;
+      els.studentName.value = snap.studentName;
+      setGender(snap.gender);
+      els.kiberonsInput.value = snap.kiberons;
+      els.projectLinkInput.value = snap.projectLink;
+      els.detailInput.value = snap.detail;
+      state.lessonPositiveTags = new Set(snap.lessonPositive);
+      state.lessonNuanceTags = new Set(snap.lessonNuance);
+      state.studentPositiveTags = new Set(snap.studentPositive);
+      state.studentNuanceTags = new Set(snap.studentNuance);
+      renderSimpleChips(els.lessonPositiveChips, D.LESSON_POSITIVE_TAGS, state.lessonPositiveTags, false, updateLessonTagsUI);
+      renderSimpleChips(els.lessonNuanceChips, D.LESSON_NUANCE_TAGS, state.lessonNuanceTags, true, updateLessonTagsUI);
+      updateLessonTagsUI();
+      renderStudentCategories();
+      if (snap.outputText) resetPreviewVersions(snap.outputText, 'Восстановлено');
+      updateChatHeader();
+      renderRoster();
+      state.lastClearedSnapshot = null;
     });
   }
 
@@ -574,11 +1048,12 @@
     const prevKey = normalizeNameKey(els.studentName.value);
     state.editingHistoryId = null;
     resetStudentControlsOnly();
-    els.reportOutput.value = '';
+    resetPreviewVersions('');
     hideBatchSavedBar();
+    hideSimilarityNotice();
     showPreviewNotice('', false);
     hideFormError();
-    updateOutputState();
+    writeSensitive('draft', null);
 
     if (state.roster.length > 0 && state.mode !== 'group') {
       const doneSet = getDoneStudentSet();
@@ -599,13 +1074,157 @@
 
   function clearTopicFields() {
     els.moduleInput.value = '';
+    els.groupModuleMirror.value = '';
     els.topicInput.value = '';
+    els.toolsInput.value = '';
+    els.projectNameInput.value = '';
     persistLessonStorage();
     els.moduleInput.focus();
   }
 
-  function showFormError(message) {
-    els.formError.textContent = message;
+  /* -------------------- Preview, Versions, Selection -------------------- */
+
+  function updateChatHeader() {
+    if (state.mode === 'group') {
+      els.chatAvatar.textContent = 'Г';
+      els.chatTitle.textContent = 'Чат группы';
+      return;
+    }
+
+    const raw = D.extractFirstNameOnly(els.studentName.value);
+    const displayName = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
+    els.chatAvatar.textContent = displayName ? displayName.charAt(0) : 'У';
+    els.chatTitle.textContent = displayName ? `Родитель · ${displayName}` : 'Родитель · Ученик';
+  }
+
+  function resizeOutput() {
+    const el = els.reportOutput;
+    el.style.height = 'auto';
+    el.style.height = `${Math.max(136, el.scrollHeight)}px`;
+  }
+
+  function updateOutputState() {
+    const trimmed = els.reportOutput.value.trim();
+    const len = trimmed.length;
+    els.charCounter.textContent = `${len} симв.`;
+    els.messageBubble.classList.toggle('is-empty', len === 0);
+    els.copyBtn.disabled = len === 0 || state.isGenerating;
+    els.saveHistoryBtn.disabled = len === 0 || state.isGenerating;
+    els.editMenuBtn.disabled = len === 0 || state.isGenerating;
+    els.regenerateBtn.disabled = len === 0 || state.isGenerating;
+    els.manualEditBadge.hidden = !state.hasManualEdits || len === 0;
+    resizeOutput();
+  }
+
+  function resetPreviewVersions(initialText, label) {
+    els.reportOutput.value = initialText || '';
+    state.hasManualEdits = false;
+    state.activeSelection = null;
+    els.selectionEditBar.hidden = true;
+    if (initialText && initialText.trim()) {
+      state.versions = [{ text: initialText, label: label || 'Исходный', time: getCurrentTime(), isManual: false }];
+      state.versionIndex = 0;
+    } else {
+      state.versions = [];
+      state.versionIndex = -1;
+    }
+    updateVersionControls();
+    updateOutputState();
+  }
+
+  function pushVersion(text, label, isManual) {
+    if (typeof text !== 'string') return;
+    const current = state.versionIndex >= 0 ? state.versions[state.versionIndex] : null;
+    if (current && current.text === text) return;
+
+    if (state.versionIndex < state.versions.length - 1) {
+      state.versions = state.versions.slice(0, state.versionIndex + 1);
+    }
+    state.versions.push({
+      text,
+      label: label || `Версия ${state.versions.length + 1}`,
+      time: getCurrentTime(),
+      isManual: Boolean(isManual)
+    });
+    if (state.versions.length > 20) {
+      state.versions.shift();
+    }
+    state.versionIndex = state.versions.length - 1;
+    updateVersionControls();
+  }
+
+  function applyVersionIndex(idx) {
+    if (idx < 0 || idx >= state.versions.length) return;
+    state.versionIndex = idx;
+    const entry = state.versions[idx];
+    els.reportOutput.value = entry.text;
+    state.hasManualEdits = Boolean(entry.isManual);
+    els.selectionEditBar.hidden = true;
+    updateVersionControls();
+    updateOutputState();
+    saveDraftDebounced();
+  }
+
+  function updateVersionControls() {
+    const count = state.versions.length;
+    els.undoBtn.disabled = state.versionIndex <= 0;
+    els.redoBtn.disabled = state.versionIndex < 0 || state.versionIndex >= count - 1;
+    els.versionsBtn.hidden = count < 2;
+    if (count >= 2) {
+      els.versionsBtn.textContent = `v${state.versionIndex + 1}/${count}`;
+    }
+    renderVersionsPopover();
+  }
+
+  function renderVersionsPopover() {
+    els.versionsPopover.innerHTML = '';
+    if (state.versions.length < 2) return;
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'menu-item-btn';
+    resetBtn.innerHTML = '<span>Вернуть исходный текст</span><span class="menu-item-meta">v1</span>';
+    resetBtn.addEventListener('click', () => {
+      applyVersionIndex(0);
+      closeVersionsPopover();
+    });
+    els.versionsPopover.appendChild(resetBtn);
+
+    state.versions.forEach((v, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'menu-item-btn';
+      const activeMark = idx === state.versionIndex ? ' · текущая' : '';
+      btn.innerHTML = `<span>${v.label}${activeMark}</span><span class="menu-item-meta">v${idx + 1} ${v.time}</span>`;
+      btn.addEventListener('click', () => {
+        applyVersionIndex(idx);
+        closeVersionsPopover();
+      });
+      els.versionsPopover.appendChild(btn);
+    });
+  }
+
+  function handleSelectionChange() {
+    if (state.aiMode === 'manual' || state.isGenerating) {
+      els.selectionEditBar.hidden = true;
+      return;
+    }
+    const el = els.reportOutput;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    if (typeof start !== 'number' || typeof end !== 'number' || end - start < 3) {
+      return;
+    }
+    const selected = el.value.slice(start, end);
+    if (!selected.trim()) return;
+
+    state.activeSelection = { start, end, text: selected };
+    els.selectionInfo.textContent = `Выделен фрагмент (${selected.trim().length} симв.)`;
+    els.selectionEditBar.hidden = false;
+  }
+
+  function showFormError(msg) {
+    els.formError.textContent = msg;
     els.formError.hidden = false;
   }
 
@@ -629,6 +1248,20 @@
     els.previewNotice.hidden = false;
   }
 
+  function showSimilarityNotice(match) {
+    if (!match) {
+      hideSimilarityNotice();
+      return;
+    }
+    els.similarityNotice.textContent = `Текст получился похожим на недавний отчёт (${match.studentName}) - при желании нажмите «Пересобрать иначе».`;
+    els.similarityNotice.hidden = false;
+  }
+
+  function hideSimilarityNotice() {
+    els.similarityNotice.hidden = true;
+    els.similarityNotice.textContent = '';
+  }
+
   function showBatchSavedBar(labelName, totalCount, isUpdated) {
     const status = isUpdated ? 'обновлено в пачке' : 'в пачке';
     els.batchSavedText.textContent = `${labelName} - ${status} (${totalCount})`;
@@ -641,231 +1274,120 @@
     els.batchSavedText.textContent = '';
   }
 
-  function resizeOutput() {
-    const el = els.reportOutput;
-    el.style.height = 'auto';
-    el.style.height = `${Math.max(124, el.scrollHeight)}px`;
-  }
-
-  function updateOutputState() {
-    const value = els.reportOutput.value;
-    const trimmed = value.trim();
-    const len = trimmed.length;
-    els.charCounter.textContent = `${len} симв.`;
-    els.messageBubble.classList.toggle('is-empty', len === 0);
-    els.copyBtn.disabled = len === 0 || state.isGenerating;
-    els.saveHistoryBtn.disabled = len === 0 || state.isGenerating;
-    els.improveBtn.disabled = len === 0 || state.isGenerating;
-    els.regenerateBtn.disabled = len === 0 || state.isGenerating;
-    resizeOutput();
-  }
-
   function setLoading(loading, captionText) {
     state.isGenerating = loading;
     els.generateBtn.disabled = loading;
+    els.stopGenerateBtn.hidden = !loading;
     els.generateBtn.querySelector('.btn-label').textContent = loading
-      ? captionText || 'Собираем отчет...'
+      ? captionText || 'Собираем...'
       : state.aiMode === 'manual'
       ? 'Перенести в предпросмотр'
-      : 'Собрать отчет';
+      : 'Собрать отчёт';
+
     const captionEl = els.loadingState.querySelector('.loading-caption');
-    if (captionEl) {
-      captionEl.textContent = captionText || 'Собираем живой текст...';
-    }
+    if (captionEl) captionEl.textContent = captionText || 'Собираем живое сообщение...';
+
     els.loadingState.hidden = !loading;
     els.reportOutput.hidden = loading;
+    if (loading) els.selectionEditBar.hidden = true;
     updateOutputState();
   }
 
-  function buildPayload(actionType) {
-    const isStudentGeneral = state.mode === 'student';
-    const currentBubbleText = els.reportOutput.value.trim();
+  /* -------------------- API Payload & Generation -------------------- */
+
+  function buildPayload(action, extra) {
+    const isStudent = state.mode === 'student';
+    const isGroup = state.mode === 'group';
+    const currentText = els.reportOutput.value.trim();
+
+    const positiveTags = isStudent
+      ? Array.from(state.studentPositiveTags)
+      : Array.from(state.lessonPositiveTags);
+    const nuanceTags = isStudent
+      ? Array.from(state.studentNuanceTags)
+      : Array.from(state.lessonNuanceTags);
+
     const payload = {
-      action: actionType === 'improve' ? 'improve' : 'generate',
+      action,
       mode: state.mode,
-      studentName: els.studentName.value.trim(),
+      studentName: D.extractFirstNameOnly(els.studentName.value),
       gender: state.gender,
-      module: isStudentGeneral ? '' : els.moduleInput.value.trim(),
-      topic: isStudentGeneral ? '' : els.topicInput.value.trim(),
-      positiveTags: isStudentGeneral
-        ? Array.from(state.studentPositiveTags)
-        : Array.from(state.positiveTags),
-      nuanceTags: isStudentGeneral
-        ? Array.from(state.studentNuanceTags)
-        : Array.from(state.nuanceTags),
+      tutorGender: state.tutorGender,
+      module: isStudent ? '' : isGroup ? els.groupModuleMirror.value.trim() : els.moduleInput.value.trim(),
+      topic: isStudent ? '' : els.topicInput.value.trim(),
+      tools: isStudent || isGroup ? '' : els.toolsInput.value.trim(),
+      projectName: state.mode === 'module' ? els.projectNameInput.value.trim() : '',
+      groupOccasion: isGroup ? state.groupOccasion : 'custom',
+      positiveTags,
+      nuanceTags,
       groupTags: Array.from(state.groupTags),
-      kiberons: isStudentGeneral ? '' : els.kiberonsInput.value.trim(),
+      kiberons: isStudent ? '' : els.kiberonsInput.value.trim(),
       projectLink: els.projectLinkInput.value.trim(),
       detail: els.detailInput.value.trim(),
-      draftText: actionType === 'improve' ? currentBubbleText : els.detailInput.value.trim(),
       length: state.length,
+      tone: state.tone,
       emojiMode: state.emojiMode,
-      variationSeed: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+      greeting: state.greeting,
+      customGreeting: state.customGreeting,
+      useStyleProfile: state.styleEnabled && Boolean(state.styleProfile),
+      styleProfile: state.styleProfile,
+      recentPatterns: D.extractRecentPatterns(loadTodayHistory())
     };
 
-    if (actionType === 'regenerate' && currentBubbleText) {
-      payload.previousText = currentBubbleText;
+    if (action === 'regenerate' && currentText) {
+      payload.previousText = currentText;
+    }
+    if (action === 'edit') {
+      payload.draftText = currentText;
+      payload.editAction = (extra && extra.editAction) || 'improve';
+    }
+    if (action === 'edit_selection' && extra) {
+      payload.editAction = extra.editAction || 'improve';
+      payload.selectionBefore = extra.before;
+      payload.selectionText = extra.selected;
+      payload.selectionAfter = extra.after;
     }
 
     return payload;
   }
 
-  function validatePayload(payload, actionType) {
+  function validateForGenerate(payload) {
     hideFormError();
-
-    if (actionType === 'improve') {
-      if (!payload.draftText) {
-        showPreviewNotice('Напишите пару черновых строчек в пузыре, чтобы ИИ улучшил и дополнил их.', true);
-        els.reportOutput.focus();
-        return false;
-      }
-      return true;
-    }
 
     if (payload.mode !== 'group' && !payload.studentName) {
       els.studentName.classList.add('is-invalid');
-      showFormError('Укажите имя ученика, чтобы отчет получился персональным.');
+      showFormError('Укажите имя ученика, чтобы сообщение было персональным.');
       els.studentName.focus();
       return false;
     }
 
     if (payload.mode === 'student') {
-      if (
-        payload.positiveTags.length === 0 &&
-        payload.nuanceTags.length === 0 &&
-        !payload.detail
-      ) {
-        showFormError('Выберите пару наблюдений или напишите свои строчки о ребенке.');
+      if (payload.positiveTags.length === 0 && payload.nuanceTags.length === 0 && !payload.detail) {
+        showFormError('Добавьте наблюдение о ребёнке или выберите пару характеристик.');
+        els.detailInput.focus();
         return false;
       }
       return true;
     }
 
-    if (!payload.module && !payload.topic && !payload.detail) {
+    if (payload.mode === 'group') {
+      if (payload.groupOccasion === 'custom' && !payload.module && !payload.detail && payload.groupTags.length === 0) {
+        showFormError('Выберите повод или напишите детали сообщения для общего чата.');
+        els.detailInput.focus();
+        return false;
+      }
+      return true;
+    }
+
+    if (!payload.module && !payload.topic && !payload.detail && !payload.projectName) {
       els.moduleInput.classList.add('is-invalid');
       els.topicInput.classList.add('is-invalid');
-      showFormError('Добавьте модуль, тему занятия или свои черновые строчки.');
+      showFormError('Укажите модуль, тему занятия или добавьте свои наблюдения.');
       els.moduleInput.focus();
       return false;
     }
 
     return true;
-  }
-
-  function adaptTagGender(tag, isFemale) {
-    if (!isFemale) return tag;
-    return tag
-      .replace(/быстро схватил/g, 'быстро схватила')
-      .replace(/сделал сам/g, 'сделала сама')
-      .replace(/придумал/g, 'придумала')
-      .replace(/аккуратно оформил/g, 'аккуратно оформила')
-      .replace(/помогал/g, 'помогала')
-      .replace(/сам нашел и исправил/g, 'сама нашла и исправила')
-      .replace(/горел/g, 'горела')
-      .replace(/отвлекался, но все доделал/g, 'отвлекалась, но все доделала')
-      .replace(/стеснялся, потом втянулся/g, 'стеснялась, потом втянулась')
-      .replace(/открытый и дружелюбный/g, 'открытая и дружелюбная')
-      .replace(/раскрылся в группе, стал увереннее/g, 'раскрылась в группе, стала увереннее');
-  }
-
-  function buildClientOfflineDraft(payload) {
-    const isFemale = payload.gender === 'female';
-    const topicPart = payload.topic
-      ? payload.topic
-      : payload.module
-      ? `задачами по модулю «${payload.module}»`
-      : 'новыми задачами на занятии';
-    const modulePart = payload.module ? ` по модулю «${payload.module}»` : '';
-    const emojiEnd = payload.emojiMode === 'few' ? ' 👏' : '';
-
-    if (payload.mode === 'group') {
-      const lines = [
-        `Добрый день, родители! Сегодня отлично поработали с ребятами${modulePart} - занимались темой «${topicPart}».`,
-        payload.groupTags.length
-          ? `В классе была классная атмосфера: ${payload.groupTags.slice(0, 2).join(', ')}.`
-          : 'Все ребята включились в работу и довели свои идеи до результата.',
-        payload.detail ? `Из живых моментов сегодня: ${payload.detail}.` : '',
-        payload.projectLink ? `Посмотреть результаты можно по ссылке: ${payload.projectLink}` : '',
-        `Спасибо за поддержку ребят - двигаемся дальше в отличном темпе!${emojiEnd}`
-      ];
-      return sanitizeReportText(lines.filter(Boolean).join(' '), payload.emojiMode);
-    }
-
-    const name = payload.studentName;
-    const worked = isFemale ? 'поработала' : 'поработал';
-    const passed = isFemale ? 'прошла' : 'прошел';
-    const got = isFemale ? 'получила' : 'получил';
-    const positives = payload.positiveTags.map((t) => adaptTagGender(t, isFemale));
-    const nuances = payload.nuanceTags.map((t) => adaptTagGender(t, isFemale));
-
-    if (payload.mode === 'student') {
-      const pron = isFemale ? 'она' : 'он';
-      const intro = `Добрый день! Хочу поделиться теплыми впечатлениями о том, как занимается ${name}.`;
-      const main =
-        positives.length > 0
-          ? `Очень радует, как ${pron} проявляет себя на занятиях - ${positives.slice(0, 2).join(', ')}.`
-          : `Видно, что ${name} с живым интересом приходит на занятия и чувствует себя в группе комфортно.`;
-      const nuance = nuances.length
-        ? `По рабочему ритму отдельно хочется отметить: ${nuances[0]}.`
-        : '';
-      const detail = payload.detail ? `Из особенно приятных моментов: ${payload.detail}.` : '';
-      const link = payload.projectLink ? `Посмотреть работы можно здесь: ${payload.projectLink}` : '';
-      const closing = `С большим удовольствием занимаемся вместе - спасибо за поддержку!${emojiEnd}`;
-      return sanitizeReportText(
-        [intro, main, nuance, detail, link, closing].filter(Boolean).join(' '),
-        payload.emojiMode
-      );
-    }
-
-    const intro =
-      payload.mode === 'module'
-        ? `Добрый день! Мы завершили модуль${modulePart}, и хочу тепло отметить, как здорово ${passed} этот путь ${name}.`
-        : `Добрый день! Хочу поделиться, как классно сегодня ${worked} ${name}${modulePart}.`;
-    const body = `Мы разбирали тему «${topicPart}»${
-      positives.length
-        ? `, и особенно порадовало: ${positives.slice(0, 2).join(', ')}`
-        : ''
-    }.`;
-    const nuance = nuances.length
-      ? `По темпу был живой рабочий ритм - ${nuances[0]}, и в итоге все сложилось отлично.`
-      : '';
-    const detail = payload.detail ? `Отдельная классная деталь: ${payload.detail}.` : '';
-    const kiberons = payload.kiberons
-      ? `За старание на занятии ${name} ${got} ${payload.kiberons} киберонов.`
-      : '';
-    const link = payload.projectLink ? `Посмотреть проект можно здесь: ${payload.projectLink}` : '';
-    const closing = `Очень приятно видеть такой настрой - так держать!${emojiEnd}`;
-
-    return sanitizeReportText(
-      [intro, body, nuance, detail, kiberons, link, closing].filter(Boolean).join(' '),
-      payload.emojiMode
-    );
-  }
-
-  function buildManualText(payload) {
-    const parts = [];
-    const rawOwn = payload.detail.trim();
-    if (rawOwn) {
-      parts.push(rawOwn);
-    } else {
-      const isFemale = payload.gender === 'female';
-      const tags =
-        payload.mode === 'group'
-          ? payload.groupTags
-          : payload.positiveTags.concat(payload.nuanceTags).map((t) => adaptTagGender(t, isFemale));
-      if (tags.length > 0) {
-        parts.push(tags.join(', ') + '.');
-      }
-    }
-
-    if (payload.kiberons && payload.mode !== 'student') {
-      parts.push(`Кибероны: ${payload.kiberons}.`);
-    }
-    if (payload.projectLink) {
-      parts.push(`Ссылка на проект: ${payload.projectLink}`);
-    }
-
-    return sanitizeReportText(parts.join('\n\n'), 'few');
   }
 
   function composeManualReport() {
@@ -874,90 +1396,157 @@
 
     if (payload.mode !== 'group' && !payload.studentName) {
       els.studentName.classList.add('is-invalid');
-      showFormError('Укажите имя ученика, чтобы потом удобно собрать пачку для менеджера.');
+      showFormError('Укажите имя ученика для удобной сборки пачки.');
       els.studentName.focus();
       return;
     }
 
-    const manualText = buildManualText(payload);
-    if (!manualText) {
-      showPreviewNotice('Помощь ИИ отключена - введите текст в поле «Текст отзыва (вручную)» или прямо в пузыре.', false);
+    const parts = [];
+    if (payload.detail) {
+      parts.push(payload.detail);
+    } else {
+      const tags =
+        payload.mode === 'group'
+          ? payload.groupTags
+          : payload.positiveTags.concat(payload.nuanceTags);
+      if (tags.length > 0) parts.push(`${tags.join(', ')}.`);
+    }
+    if (payload.kiberons && payload.mode !== 'student') {
+      parts.push(`Кибероны: ${payload.kiberons}.`);
+    }
+    if (payload.projectLink) {
+      parts.push(`Ссылка на проект: ${payload.projectLink}`);
+    }
+
+    const text = D.sanitizeReportText(parts.join('\n\n'), 'moderate');
+    if (!text) {
+      showPreviewNotice('Режим без ИИ - напишите текст в поле «Текст отзыва (вручную)» или прямо в пузыре.', false);
       els.reportOutput.focus();
       return;
     }
 
     persistLessonStorage();
-    els.reportOutput.value = manualText;
+    if (state.versions.length === 0) {
+      resetPreviewVersions(text, 'Вручную');
+    } else {
+      els.reportOutput.value = text;
+      pushVersion(text, 'Вручную', true);
+      updateOutputState();
+    }
     els.chatTime.textContent = getCurrentTime();
     showPreviewNotice('', false);
     hideBatchSavedBar();
-    updateOutputState();
-    els.reportOutput.focus();
-    if (window.innerWidth < 960) {
-      els.previewSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    saveDraftDebounced();
   }
 
-  async function generateReport(actionType) {
+  async function callGenerateApi(payload) {
+    if (state.abortController) {
+      state.abortController.abort();
+    }
+    state.abortController = new AbortController();
+
+    const response = await fetch('/api/generate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: state.abortController.signal
+    });
+
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    if (!data || typeof data.text !== 'string' || !data.text.trim()) {
+      throw new Error('Пустой ответ сервера');
+    }
+    return data;
+  }
+
+  async function runGeneration(action, extra) {
     if (state.isGenerating) return;
 
     if (state.aiMode === 'manual') {
-      if (actionType === 'generate') {
-        composeManualReport();
-      }
+      if (action === 'generate') composeManualReport();
       return;
     }
 
-    const payload = buildPayload(actionType);
-    if (!validatePayload(payload, actionType)) return;
+    const payload = buildPayload(action, extra);
+    if (action === 'generate' && !validateForGenerate(payload)) return;
+
+    // Protect manual edits before overwriting
+    const existingText = els.reportOutput.value.trim();
+    if (existingText && state.hasManualEdits) {
+      pushVersion(els.reportOutput.value, 'Ручные правки', true);
+    }
 
     persistLessonStorage();
     showPreviewNotice('', false);
+    hideSimilarityNotice();
     hideBatchSavedBar();
-    setLoading(
-      true,
-      actionType === 'improve' ? 'Улучшаем и дополняем ваш текст...' : 'Собираем живой текст...'
-    );
+
+    const editLabelObj = extra && extra.editAction ? D.EDIT_ACTIONS.find((a) => a.id === extra.editAction) : null;
+    const caption =
+      action === 'edit_selection'
+        ? 'Правим выделенный фрагмент...'
+        : action === 'edit' && editLabelObj
+        ? `${editLabelObj.label}...`
+        : action === 'regenerate'
+        ? 'Пересобираем свежий вариант...'
+        : 'Собираем живое сообщение...';
+
+    setLoading(true, caption);
 
     try {
-      const response = await fetch('/api/generate', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
+      const data = await callGenerateApi(payload);
+      const sanitized = D.sanitizeReportText(data.text, payload.emojiMode);
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
+      if (action === 'edit_selection' && extra) {
+        const fullBefore = els.reportOutput.value;
+        const replaced =
+          fullBefore.slice(0, extra.start) + sanitized + fullBefore.slice(extra.end);
+        const finalText = D.sanitizeReportText(replaced, payload.emojiMode);
+        els.reportOutput.value = finalText;
+        state.hasManualEdits = false;
+        pushVersion(finalText, `Фрагмент: ${editLabelObj ? editLabelObj.short : 'Правка'}`, false);
+      } else {
+        els.reportOutput.value = sanitized;
+        state.hasManualEdits = false;
+        const verLabel =
+          action === 'edit' && editLabelObj
+            ? editLabelObj.short
+            : action === 'regenerate'
+            ? 'Пересобрано'
+            : 'Собрано ИИ';
+        if (state.versions.length === 0) {
+          resetPreviewVersions(sanitized, verLabel);
+        } else {
+          pushVersion(sanitized, verLabel, false);
+        }
       }
 
-      const data = await response.json();
-      if (!data || typeof data.text !== 'string' || !data.text.trim()) {
-        throw new Error('Empty response');
-      }
-
-      const sanitized = sanitizeReportText(data.text, payload.emojiMode);
-      els.reportOutput.value = sanitized;
       els.chatTime.textContent = getCurrentTime();
+      saveDraftDebounced();
 
       if (data.isFallback) {
-        const noticeText =
+        const msg =
           data.fallbackReason === 'no_keys'
-            ? 'Локальный демо-ответ - добавьте API-ключи провайдеров в переменные окружения Vercel.'
-            : 'Провайдеры ИИ временно не ответили - собран локальный черновик, его можно сразу подправить и отправить.';
-        showPreviewNotice(noticeText, false);
+            ? 'Локальный черновик - добавьте API-ключи в переменные окружения Vercel для генерации через ИИ.'
+            : 'Провайдеры ИИ временно не ответили - собран локальный черновик, можно повторить попытку или поправить вручную.';
+        showPreviewNotice(msg, false);
       } else {
         showPreviewNotice('', false);
       }
-    } catch (_) {
-      els.reportOutput.value = buildClientOfflineDraft(payload);
-      els.chatTime.textContent = getCurrentTime();
-      showPreviewNotice(
-        'Сервер генерации недоступен - собран локальный черновик. На Vercel добавьте API-ключи в Environment Variables.',
-        false
-      );
+
+      const simMatch = D.findHighSimilarityMatch(els.reportOutput.value, loadTodayHistory(), state.editingHistoryId);
+      showSimilarityNotice(simMatch);
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        showToast('Генерация остановлена.');
+      } else {
+        showPreviewNotice('Не удалось связаться с сервером генерации. Проверьте сеть и попробуйте ещё раз.', true);
+      }
     } finally {
+      state.abortController = null;
       setLoading(false);
       if (window.innerWidth < 960) {
         els.previewSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -965,51 +1554,57 @@
     }
   }
 
-  async function copyTextToClipboard(text) {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return;
-    }
-
-    const helper = document.createElement('textarea');
-    helper.value = text;
-    helper.setAttribute('readonly', '');
-    helper.style.position = 'fixed';
-    helper.style.top = '-9999px';
-    document.body.appendChild(helper);
-    helper.select();
-    document.execCommand('copy');
-    document.body.removeChild(helper);
+  function runEditAction(editActionId) {
+    if (!els.reportOutput.value.trim()) return;
+    runGeneration('edit', { editAction: editActionId });
   }
+
+  function runSelectionEdit(editActionId) {
+    const sel = state.activeSelection;
+    if (!sel || !sel.text.trim()) return;
+    const full = els.reportOutput.value;
+    const before = full.slice(Math.max(0, sel.start - 500), sel.start);
+    const after = full.slice(sel.end, Math.min(full.length, sel.end + 500));
+    els.selectionEditBar.hidden = true;
+    runGeneration('edit_selection', {
+      editAction: editActionId,
+      start: sel.start,
+      end: sel.end,
+      before,
+      selected: sel.text,
+      after
+    });
+  }
+
+  /* -------------------- Batch & History Management -------------------- */
 
   function loadTodayHistory() {
     const today = getTodayKey();
-    const all = readStorage(STORAGE_KEYS.history, []);
+    const all = readSensitive('history', []);
     if (!Array.isArray(all)) return [];
     const todayItems = all
       .filter((item) => item && item.date === today)
       .map((item) => ({
         ...item,
         selectedForBatch:
-          typeof item.selectedForBatch === 'boolean'
-            ? item.selectedForBatch
-            : item.mode !== 'group'
+          typeof item.selectedForBatch === 'boolean' ? item.selectedForBatch : item.mode !== 'group',
+        sent: Boolean(item.sent)
       }));
     if (todayItems.length !== all.length) {
-      writeStorage(STORAGE_KEYS.history, todayItems);
+      writeSensitive('history', todayItems);
     }
     return todayItems;
   }
 
   function saveTodayHistory(items) {
-    writeStorage(STORAGE_KEYS.history, items);
+    writeSensitive('history', items);
     renderHistory(items);
     renderRoster(items);
   }
 
   function addCurrentToHistory() {
-    const sanitizeEmoji = state.aiMode === 'manual' ? 'few' : state.emojiMode;
-    const cleaned = sanitizeReportText(els.reportOutput.value, sanitizeEmoji);
+    const sanitizeEmoji = state.aiMode === 'manual' ? 'moderate' : state.emojiMode;
+    const cleaned = D.sanitizeReportText(els.reportOutput.value, sanitizeEmoji);
     if (!cleaned) return null;
 
     if (els.reportOutput.value !== cleaned) {
@@ -1019,7 +1614,13 @@
 
     const today = getTodayKey();
     const items = loadTodayHistory();
-    const labelName = state.mode === 'group' ? 'Общий чат' : els.studentName.value.trim() || 'Ученик';
+    const firstName = D.extractFirstNameOnly(els.studentName.value);
+    const labelName =
+      state.mode === 'group'
+        ? 'Общий чат'
+        : firstName
+        ? firstName.charAt(0).toUpperCase() + firstName.slice(1)
+        : 'Ученик';
     const moduleVal = state.mode === 'student' ? '' : els.moduleInput.value.trim();
 
     if (state.editingHistoryId) {
@@ -1036,6 +1637,7 @@
           text: cleaned
         };
         saveTodayHistory(items);
+        writeSensitive('draft', null);
         return { labelName, count: items.length, isUpdated: true };
       }
     }
@@ -1054,12 +1656,14 @@
       module: moduleVal,
       emojiMode: state.emojiMode,
       selectedForBatch: state.mode !== 'group',
+      sent: false,
       text: cleaned
     };
 
     state.editingHistoryId = entry.id;
     items.unshift(entry);
     saveTodayHistory(items);
+    writeSensitive('draft', null);
     return { labelName, count: items.length, isUpdated: false };
   }
 
@@ -1071,14 +1675,12 @@
       new Set(selected.map((item) => (item.module || '').trim()).filter(Boolean))
     );
     const dateStr = formatDisplayDate(getTodayKey());
-    const headerParts = [`Отчеты за ${dateStr}`];
-    if (modules.length > 0) {
-      headerParts.push(modules.join(', '));
-    }
+    const headerParts = [`Отчёты за ${dateStr}`];
+    if (modules.length > 0) headerParts.push(modules.join(', '));
     const header = `${headerParts.join(' - ')} (${selected.length} шт.)`;
 
     const blocks = selected.map((item, idx) => {
-      const modeLabel = MODE_LABELS[item.mode] || 'По уроку';
+      const modeLabel = D.MODE_LABELS[item.mode] || 'По уроку';
       const title = `${idx + 1}. ${item.studentName || 'Ученик'} (${modeLabel})`;
       const safeBody = String(item.text || '').replace(/[\u2014\u2013\u2015]/g, '-').trim();
       return `${title}\n${safeBody}`;
@@ -1089,18 +1691,18 @@
 
   function updateBatchControls(list) {
     const total = list.length;
-    const selectedCount = list.filter((item) => item.selectedForBatch).length;
+    const selectedCount = list.filter((i) => i.selectedForBatch).length;
+    const sentCount = list.filter((i) => i.sent).length;
 
+    els.batchSearchBar.hidden = total < 2;
     els.batchToolbar.hidden = total === 0;
-    els.batchSelectedInfo.textContent = `Выбрано: ${selectedCount} из ${total}`;
+    els.batchSelectedInfo.textContent = `Подготовлено: ${total} · Выбрано: ${selectedCount} · Отправлено: ${sentCount}`;
     els.batchToggleAllBtn.textContent = selectedCount === total ? 'Снять все' : 'Выбрать все';
 
     els.copyBatchBtn.disabled = selectedCount === 0;
     els.downloadBatchBtn.disabled = selectedCount === 0;
     els.copyBatchBtnLabel.textContent =
-      selectedCount > 0
-        ? `Скопировать пачку (${selectedCount})`
-        : 'Скопировать пачку для менеджера';
+      selectedCount > 0 ? `Скопировать пачку (${selectedCount})` : 'Скопировать пачку для менеджера';
   }
 
   function renderHistory(items) {
@@ -1108,29 +1710,32 @@
     els.historyCountBadge.textContent = String(list.length);
     els.historyDateLabel.textContent = getTodayKey();
     els.clearShiftBtn.disabled = list.length === 0;
-    if (list.length === 0) {
-      resetClearShiftState();
-    }
+    if (list.length === 0) resetClearShiftState();
 
     updateBatchControls(list);
     els.historyList.innerHTML = '';
 
-    if (list.length === 0) {
+    const query = state.batchSearch.trim().toLowerCase();
+    const visible = query
+      ? list.filter((item) => String(item.studentName || '').toLowerCase().includes(query))
+      : list;
+
+    if (visible.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'drawer-empty';
-      empty.textContent = 'Пачка за сегодня пока пуста. Нажимайте «В пачку» после каждого ученика, а затем скопируйте все отчеты разом для менеджера.';
+      empty.textContent = query
+        ? 'По этому имени записей не найдено.'
+        : 'Пачка за сегодня пока пуста. Нажимайте «В пачку» после каждого ребёнка, чтобы затем передать все отзывы менеджеру.';
       els.historyList.appendChild(empty);
       return;
     }
 
     const fragment = document.createDocumentFragment();
-
-    list.forEach((item) => {
+    visible.forEach((item) => {
       const card = document.createElement('article');
       card.className = 'history-item';
-      if (!item.selectedForBatch) {
-        card.classList.add('is-unchecked');
-      }
+      if (!item.selectedForBatch) card.classList.add('is-unchecked');
+      if (item.sent) card.classList.add('is-sent');
 
       const head = document.createElement('div');
       head.className = 'history-item-head';
@@ -1140,20 +1745,16 @@
 
       const checkBtn = document.createElement('button');
       checkBtn.type = 'button';
-      checkBtn.className = 'batch-checkbox';
+      checkBtn.className = item.selectedForBatch ? 'batch-checkbox is-checked' : 'batch-checkbox';
       if (item.selectedForBatch) {
-        checkBtn.classList.add('is-checked');
-        checkBtn.innerHTML =
-          '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>';
+        checkBtn.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"></path></svg>';
       }
       checkBtn.setAttribute('role', 'checkbox');
       checkBtn.setAttribute('aria-checked', String(Boolean(item.selectedForBatch)));
-      checkBtn.setAttribute('aria-label', `Включить ${item.studentName || 'отчет'} в пачку`);
+      checkBtn.setAttribute('aria-label', `Включить ${item.studentName || 'отчёт'} в пачку`);
       checkBtn.addEventListener('click', () => {
         const next = loadTodayHistory().map((entry) =>
-          entry.id === item.id
-            ? { ...entry, selectedForBatch: !entry.selectedForBatch }
-            : entry
+          entry.id === item.id ? { ...entry, selectedForBatch: !entry.selectedForBatch } : entry
         );
         saveTodayHistory(next);
       });
@@ -1164,7 +1765,7 @@
 
       const modeEl = document.createElement('span');
       modeEl.className = 'history-mode-tag';
-      modeEl.textContent = MODE_LABELS[item.mode] || 'По уроку';
+      modeEl.textContent = D.MODE_LABELS[item.mode] || 'По уроку';
 
       meta.appendChild(checkBtn);
       meta.appendChild(nameEl);
@@ -1192,11 +1793,9 @@
         try {
           await copyTextToClipboard(item.text);
           copyAction.textContent = 'Скопировано';
-          setTimeout(() => {
-            copyAction.textContent = 'Скопировать';
-          }, 1800);
+          setTimeout(() => { copyAction.textContent = 'Скопировать'; }, 1600);
         } catch (_) {
-          // Ignore clipboard error
+          // ignore
         }
       });
 
@@ -1206,26 +1805,30 @@
       openAction.textContent = 'Открыть';
       openAction.addEventListener('click', () => {
         state.editingHistoryId = item.id;
-        if (item.mode && MODE_LABELS[item.mode]) {
-          setMode(item.mode);
-        }
+        if (item.mode && D.MODE_LABELS[item.mode]) setMode(item.mode);
         if (item.mode !== 'group' && item.studentName && item.studentName !== 'Ученик') {
           els.studentName.value = item.studentName;
         }
-        if (item.gender === 'male' || item.gender === 'female') {
-          setGender(item.gender);
-        }
-        if (item.emojiMode === 'none' || item.emojiMode === 'few') {
-          setEmojiMode(item.emojiMode);
-        }
+        if (item.gender === 'male' || item.gender === 'female') setGender(item.gender);
         updateChatHeader();
         renderRoster();
-        els.reportOutput.value = item.text;
+        resetPreviewVersions(item.text, 'Из пачки');
         els.chatTime.textContent = item.time || getCurrentTime();
         showPreviewNotice('', false);
+        hideSimilarityNotice();
         hideBatchSavedBar();
-        updateOutputState();
         closeDrawer();
+      });
+
+      const sentBtn = document.createElement('button');
+      sentBtn.type = 'button';
+      sentBtn.className = item.sent ? 'history-btn history-btn-sent is-active' : 'history-btn history-btn-sent';
+      sentBtn.textContent = item.sent ? 'Отправлено ✓' : 'Отметить отправленным';
+      sentBtn.addEventListener('click', () => {
+        const next = loadTodayHistory().map((entry) =>
+          entry.id === item.id ? { ...entry, sent: !entry.sent } : entry
+        );
+        saveTodayHistory(next);
       });
 
       const deleteAction = document.createElement('button');
@@ -1236,15 +1839,21 @@
       deleteAction.innerHTML =
         '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 14H6L5 6"></path></svg>';
       deleteAction.addEventListener('click', () => {
-        if (state.editingHistoryId === item.id) {
-          state.editingHistoryId = null;
-        }
+        state.lastDeletedEntry = { ...item };
+        if (state.editingHistoryId === item.id) state.editingHistoryId = null;
         const next = loadTodayHistory().filter((entry) => entry.id !== item.id);
         saveTodayHistory(next);
+        showToast(`Запись «${item.studentName}» удалена.`, 'Отменить', () => {
+          if (!state.lastDeletedEntry) return;
+          const restored = [state.lastDeletedEntry].concat(loadTodayHistory());
+          state.lastDeletedEntry = null;
+          saveTodayHistory(restored);
+        });
       });
 
       actions.appendChild(copyAction);
       actions.appendChild(openAction);
+      actions.appendChild(sentBtn);
       actions.appendChild(deleteAction);
 
       card.appendChild(head);
@@ -1256,28 +1865,208 @@
     els.historyList.appendChild(fragment);
   }
 
-  function initQuickStartBanner() {
-    let dismissed = false;
-    try {
-      dismissed = localStorage.getItem(STORAGE_KEYS.guideDismissed) === '1';
-    } catch (_) {
-      dismissed = false;
+  /* -------------------- «Мой стиль» (Personal Style Profile) -------------------- */
+
+  function initStyleProfile() {
+    const saved = readPref('styleProfile', null);
+    if (saved && typeof saved === 'object' && saved.profile) {
+      state.styleProfile = saved.profile;
+      state.styleEnabled = Boolean(saved.enabled);
+    } else {
+      state.styleProfile = null;
+      state.styleEnabled = false;
     }
-    if (els.quickStartBanner) {
-      els.quickStartBanner.hidden = dismissed;
+    updateStyleIndicators();
+    renderStyleProfileForm();
+  }
+
+  function persistStyleProfile() {
+    if (!state.styleProfile) {
+      try {
+        localStorage.removeItem(STORAGE_KEYS.styleProfile);
+      } catch (_) {
+        // ignore
+      }
+    } else {
+      writePref('styleProfile', {
+        enabled: state.styleEnabled,
+        profile: state.styleProfile
+      });
+    }
+    updateStyleIndicators();
+  }
+
+  function updateStyleIndicators() {
+    const hasProfile = Boolean(state.styleProfile);
+    els.styleEnabledToggle.checked = state.styleEnabled && hasProfile;
+    els.styleEnabledToggle.disabled = !hasProfile;
+    els.styleActiveDot.hidden = !(state.styleEnabled && hasProfile);
+    els.styleProfileSection.hidden = !hasProfile;
+    els.saveStyleProfileBtn.disabled = !hasProfile;
+    els.exportStyleBtn.disabled = !hasProfile;
+    els.resetStyleBtn.disabled = !hasProfile;
+  }
+
+  function renderStyleProfileForm() {
+    els.styleProfileForm.innerHTML = '';
+    if (!state.styleProfile) return;
+
+    const fieldsToShow = state.styleShowAllFields
+      ? D.STYLE_PROFILE_FIELDS
+      : D.STYLE_PROFILE_FIELDS.slice(0, 5);
+
+    fieldsToShow.forEach((f) => {
+      const wrap = document.createElement('div');
+      wrap.className = f.multiline ? 'field style-field-full' : 'field';
+
+      const lbl = document.createElement('label');
+      lbl.className = 'field-label';
+      lbl.textContent = f.label;
+      lbl.setAttribute('for', `styleField_${f.key}`);
+
+      const input = f.multiline ? document.createElement('textarea') : document.createElement('input');
+      input.id = `styleField_${f.key}`;
+      input.className = f.multiline ? 'text-input text-area-input' : 'text-input';
+      if (f.multiline) input.rows = 2;
+      input.value = state.styleProfile[f.key] || '';
+      input.addEventListener('input', () => {
+        if (!state.styleProfile) return;
+        state.styleProfile[f.key] = input.value;
+      });
+
+      wrap.appendChild(lbl);
+      wrap.appendChild(input);
+      els.styleProfileForm.appendChild(wrap);
+    });
+
+    els.toggleStyleDetailsBtn.textContent = state.styleShowAllFields
+      ? 'Скрыть подробные поля'
+      : `Показать все поля (${D.STYLE_PROFILE_FIELDS.length})`;
+  }
+
+  async function handleAnalyzeStyle() {
+    const raw = els.styleSamplesInput.value.trim();
+    if (raw.length < 30) {
+      els.styleAnalyzeStatus.textContent = 'Вставьте хотя бы 1-2 полноценных сообщения (от 30 символов).';
+      return;
+    }
+
+    els.analyzeStyleBtn.disabled = true;
+    els.analyzeStyleBtn.textContent = 'Анализируем стиль...';
+    els.styleAnalyzeStatus.textContent = 'Определяем манеру речи...';
+
+    try {
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'analyze_style',
+          styleSamples: raw
+        })
+      });
+
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = await response.json();
+      if (!data || !data.profile) throw new Error('Пустой профиль');
+
+      state.styleProfile = data.profile;
+      state.styleEnabled = true;
+      // Do not keep raw examples after analysis (privacy requirement)
+      els.styleSamplesInput.value = '';
+      persistStyleProfile();
+      renderStyleProfileForm();
+
+      els.styleAnalyzeStatus.textContent = data.isFallback
+        ? 'Профиль собран локально (для более точного анализа добавьте API-ключи на Vercel). Исходные примеры очищены.'
+        : 'Профиль стиля создан и включён. Исходные примеры очищены для приватности.';
+    } catch (_) {
+      els.styleAnalyzeStatus.textContent = 'Не удалось выполнить анализ - попробуйте ещё раз.';
+    } finally {
+      els.analyzeStyleBtn.disabled = false;
+      els.analyzeStyleBtn.textContent = 'Переанализировать стиль';
     }
   }
 
-  function dismissQuickStartBanner() {
-    if (els.quickStartBanner) {
-      els.quickStartBanner.hidden = true;
-    }
+  async function handlePreviewStyle() {
+    if (!state.styleProfile) return;
+    els.previewStyleBtn.disabled = true;
+    els.stylePreviewOutput.textContent = 'Генерируем короткий пример в вашем стиле...';
+
     try {
-      localStorage.setItem(STORAGE_KEYS.guideDismissed, '1');
+      const response = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'generate',
+          mode: 'student',
+          studentName: 'Саша',
+          gender: 'male',
+          tutorGender: state.tutorGender,
+          positiveTags: ['Придумывает свои идеи', 'Хорошо ладит с ребятами'],
+          nuanceTags: ['Иногда отвлекается'],
+          detail: 'Сам придумал добавить магазин в игру, помог соседу разобраться с заданием.',
+          length: 'short',
+          tone: 'my_style',
+          emojiMode: 'my_style',
+          greeting: 'auto',
+          useStyleProfile: true,
+          styleProfile: state.styleProfile
+        })
+      });
+      if (!response.ok) throw new Error('HTTP error');
+      const data = await response.json();
+      els.stylePreviewOutput.textContent = data.text || 'Не удалось получить пример.';
     } catch (_) {
-      // Ignore storage errors
+      els.stylePreviewOutput.textContent = 'Не удалось загрузить предпросмотр.';
+    } finally {
+      els.previewStyleBtn.disabled = false;
     }
   }
+
+  function handleExportStyle() {
+    if (!state.styleProfile) return;
+    const payload = {
+      version: 1,
+      type: 'kiberbaza-tutor-style-profile',
+      profile: state.styleProfile
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'kiberbaza-my-style.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function handleImportStyleFile(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result || ''));
+        const prof = parsed && parsed.profile ? parsed.profile : parsed;
+        if (!prof || typeof prof !== 'object' || (!prof.summary && !prof.formality)) {
+          throw new Error('Invalid format');
+        }
+        state.styleProfile = prof;
+        state.styleEnabled = true;
+        persistStyleProfile();
+        renderStyleProfileForm();
+        els.styleAnalyzeStatus.textContent = 'Профиль стиля импортирован и включён.';
+      } catch (_) {
+        els.styleAnalyzeStatus.textContent = 'Неверный формат файла профиля JSON.';
+      } finally {
+        els.importStyleFile.value = '';
+      }
+    };
+    reader.readAsText(file, 'utf-8');
+  }
+
+  /* -------------------- Modals, Popovers & Drawers -------------------- */
 
   function closeAllTooltips() {
     els.tipTriggers.forEach((btn) => {
@@ -1287,28 +2076,22 @@
     });
   }
 
-  function openGuide() {
-    closeAllTooltips();
-    if (!els.historyDrawer.hidden) {
-      closeDrawer();
-    }
-    els.guideBackdrop.hidden = false;
-    els.guideModal.hidden = false;
-    els.guideOpenBtn.setAttribute('aria-expanded', 'true');
-    els.guideCloseBtn.focus();
+  function closeEditMenu() {
+    els.editMenuPopover.hidden = true;
+    els.editMenuBtn.setAttribute('aria-expanded', 'false');
   }
 
-  function closeGuide() {
-    els.guideBackdrop.hidden = true;
-    els.guideModal.hidden = true;
-    els.guideOpenBtn.setAttribute('aria-expanded', 'false');
+  function closeVersionsPopover() {
+    els.versionsPopover.hidden = true;
+    els.versionsBtn.setAttribute('aria-expanded', 'false');
   }
 
   function openDrawer() {
     closeAllTooltips();
-    if (!els.guideModal.hidden) {
-      closeGuide();
-    }
+    closeEditMenu();
+    closeVersionsPopover();
+    closeGuide();
+    closeStyleModal();
     renderHistory();
     els.drawerBackdrop.hidden = false;
     els.historyDrawer.hidden = false;
@@ -1323,134 +2106,97 @@
     resetClearShiftState();
   }
 
+  function openStyleModal() {
+    closeAllTooltips();
+    closeEditMenu();
+    closeVersionsPopover();
+    closeDrawer();
+    closeGuide();
+    els.styleBackdrop.hidden = false;
+    els.styleModal.hidden = false;
+    els.styleOpenBtn.setAttribute('aria-expanded', 'true');
+    els.styleCloseBtn.focus();
+  }
+
+  function closeStyleModal() {
+    els.styleBackdrop.hidden = true;
+    els.styleModal.hidden = true;
+    els.styleOpenBtn.setAttribute('aria-expanded', 'false');
+    resetStyleDeleteState();
+  }
+
+  function openGuide() {
+    closeAllTooltips();
+    closeEditMenu();
+    closeVersionsPopover();
+    closeDrawer();
+    closeStyleModal();
+    els.guideBackdrop.hidden = false;
+    els.guideModal.hidden = false;
+    els.guideOpenBtn.setAttribute('aria-expanded', 'true');
+    els.guideCloseBtn.focus();
+  }
+
+  function closeGuide() {
+    els.guideBackdrop.hidden = true;
+    els.guideModal.hidden = true;
+    els.guideOpenBtn.setAttribute('aria-expanded', 'false');
+  }
+
   function resetClearShiftState() {
     state.clearArmed = false;
-    if (state.clearTimer) {
-      clearTimeout(state.clearTimer);
-      state.clearTimer = null;
-    }
+    if (state.clearTimer) clearTimeout(state.clearTimer);
     els.clearShiftBtn.classList.remove('is-armed');
     els.clearShiftBtn.textContent = 'Очистить смену';
   }
 
-  function handleClearShiftClick() {
-    if (els.clearShiftBtn.disabled) return;
-
-    if (!state.clearArmed) {
-      state.clearArmed = true;
-      els.clearShiftBtn.classList.add('is-armed');
-      els.clearShiftBtn.textContent = 'Точно очистить?';
-      state.clearTimer = setTimeout(resetClearShiftState, 4000);
-      return;
-    }
-
-    state.editingHistoryId = null;
-    resetClearShiftState();
-    saveTodayHistory([]);
+  function resetStyleDeleteState() {
+    state.styleDeleteArmed = false;
+    if (state.styleDeleteTimer) clearTimeout(state.styleDeleteTimer);
+    els.resetStyleBtn.classList.remove('is-armed');
+    els.resetStyleBtn.textContent = 'Удалить профиль';
   }
 
-  async function handleCopyBatchClick() {
-    const list = loadTodayHistory();
-    const formatted = formatBatchForManager(list);
-    if (!formatted) return;
-
-    try {
-      await copyTextToClipboard(formatted);
-      els.copyBatchBtnLabel.textContent = 'Пачка скопирована';
-      if (state.batchCopyTimer) clearTimeout(state.batchCopyTimer);
-      state.batchCopyTimer = setTimeout(() => {
-        updateBatchControls(loadTodayHistory());
-      }, 2000);
-    } catch (_) {
-      els.copyBatchBtnLabel.textContent = 'Ошибка копирования';
-      setTimeout(() => {
-        updateBatchControls(loadTodayHistory());
-      }, 2000);
-    }
+  function resetWipeAllState() {
+    state.wipeArmed = false;
+    if (state.wipeTimer) clearTimeout(state.wipeTimer);
+    els.wipeAllDataBtn.textContent = 'Очистить все локальные данные';
   }
 
-  function handleDownloadBatchClick() {
-    const list = loadTodayHistory();
-    const formatted = formatBatchForManager(list);
-    if (!formatted) return;
-
-    const blob = new Blob(['\uFEFF' + formatted], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `otchety-${getTodayKey()}.txt`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  function initQuickStartBanner() {
+    const dismissed = Boolean(readPref('guideDismissed', false));
+    els.quickStartBanner.hidden = dismissed;
   }
 
-  function handleToggleAllBatch() {
-    const list = loadTodayHistory();
-    if (list.length === 0) return;
-    const allSelected = list.every((item) => item.selectedForBatch);
-    const next = list.map((item) => ({ ...item, selectedForBatch: !allSelected }));
-    saveTodayHistory(next);
-  }
-
-  async function handleCopyClick() {
-    const sanitizeEmoji = state.aiMode === 'manual' ? 'few' : state.emojiMode;
-    const cleaned = sanitizeReportText(els.reportOutput.value, sanitizeEmoji);
-    if (!cleaned) return;
-
-    if (els.reportOutput.value !== cleaned) {
-      els.reportOutput.value = cleaned;
-      updateOutputState();
-    }
-
-    try {
-      await copyTextToClipboard(cleaned);
-      addCurrentToHistory();
-      els.copyBtnLabel.textContent = 'Скопировано';
-      if (state.copyTimer) clearTimeout(state.copyTimer);
-      state.copyTimer = setTimeout(() => {
-        els.copyBtnLabel.textContent = 'Скопировать';
-      }, 2000);
-    } catch (_) {
-      showPreviewNotice('Не удалось скопировать автоматически - выделите текст в пузыре вручную.', true);
-    }
-  }
-
-  function handleManualSaveHistory() {
-    const saved = addCurrentToHistory();
-    if (!saved) return;
-
-    showBatchSavedBar(saved.labelName, saved.count, saved.isUpdated);
-    els.saveHistoryBtnLabel.textContent = 'В пачке';
-    if (state.saveTimer) clearTimeout(state.saveTimer);
-    state.saveTimer = setTimeout(() => {
-      els.saveHistoryBtnLabel.textContent = 'В пачку';
-    }, 1600);
-  }
+  /* -------------------- Event Binding -------------------- */
 
   function bindEvents() {
-    els.modeButtons.forEach((btn) => {
-      btn.addEventListener('click', () => setMode(btn.dataset.mode));
+    els.modeButtons.forEach((btn) => btn.addEventListener('click', () => setMode(btn.dataset.mode)));
+    els.genderButtons.forEach((btn) => btn.addEventListener('click', () => setGender(btn.dataset.gender)));
+    els.aiModeButtons.forEach((btn) => btn.addEventListener('click', () => setAiMode(btn.dataset.aiMode, true)));
+    els.lengthButtons.forEach((btn) => btn.addEventListener('click', () => setLength(btn.dataset.length, true)));
+    els.toneButtons.forEach((btn) => btn.addEventListener('click', () => setTone(btn.dataset.tone, true)));
+    els.emojiButtons.forEach((btn) => btn.addEventListener('click', () => setEmojiMode(btn.dataset.emoji, true)));
+    els.tutorGenderButtons.forEach((btn) => btn.addEventListener('click', () => setTutorGender(btn.dataset.tutorGender, true)));
+
+    els.greetingSelect.addEventListener('change', () => {
+      state.greeting = els.greetingSelect.value;
+      els.customGreetingField.hidden = state.greeting !== 'custom';
+      persistSettings();
     });
 
-    els.genderButtons.forEach((btn) => {
-      btn.addEventListener('click', () => setGender(btn.dataset.gender));
+    els.customGreetingInput.addEventListener('input', () => {
+      state.customGreeting = els.customGreetingInput.value;
+      persistSettings();
     });
 
-    els.aiModeButtons.forEach((btn) => {
-      btn.addEventListener('click', () => setAiMode(btn.dataset.aiMode, true));
+    els.groupOccasionSelect.addEventListener('change', () => {
+      state.groupOccasion = els.groupOccasionSelect.value;
     });
 
-    els.lengthButtons.forEach((btn) => {
-      btn.addEventListener('click', () => setLength(btn.dataset.length));
-    });
-
-    els.emojiButtons.forEach((btn) => {
-      btn.addEventListener('click', () => setEmojiMode(btn.dataset.emoji));
-    });
-
-    els.chipButtons.forEach((btn) => {
-      btn.addEventListener('click', () => toggleChip(btn));
+    els.groupModuleMirror.addEventListener('input', () => {
+      els.moduleInput.value = els.groupModuleMirror.value;
+      persistLessonStorage();
     });
 
     els.studentName.addEventListener('input', () => {
@@ -1458,37 +2204,67 @@
       state.editingHistoryId = null;
       updateChatHeader();
       renderRoster();
+      saveDraftDebounced();
     });
 
-    els.moduleInput.addEventListener('input', () => {
-      els.moduleInput.classList.remove('is-invalid');
-      persistLessonStorage();
+    [els.moduleInput, els.topicInput, els.toolsInput, els.projectNameInput].forEach((input) => {
+      input.addEventListener('input', () => {
+        input.classList.remove('is-invalid');
+        if (input === els.moduleInput) els.groupModuleMirror.value = els.moduleInput.value;
+        persistLessonStorage();
+      });
     });
 
-    els.topicInput.addEventListener('input', () => {
-      els.topicInput.classList.remove('is-invalid');
-      persistLessonStorage();
+    els.detailInput.addEventListener('input', saveDraftDebounced);
+
+    els.toggleExamplesBtn.addEventListener('click', () => {
+      const next = els.obsExamplesWrap.hidden;
+      els.obsExamplesWrap.hidden = !next;
+      els.toggleExamplesBtn.setAttribute('aria-expanded', String(next));
+    });
+
+    els.toggleAllCategoriesBtn.addEventListener('click', () => {
+      state.allCategoriesShown = !state.allCategoriesShown;
+      if (!state.allCategoriesShown) {
+        state.openCategories = new Set(D.STUDENT_CATEGORIES.filter((c) => c.defaultOpen).map((c) => c.id));
+      }
+      renderStudentCategories();
+    });
+
+    els.clearStudentTagsBtn.addEventListener('click', () => {
+      state.studentPositiveTags.clear();
+      state.studentNuanceTags.clear();
+      renderStudentCategories();
+    });
+
+    els.clearLessonTagsBtn.addEventListener('click', () => {
+      state.lessonPositiveTags.clear();
+      state.lessonNuanceTags.clear();
+      renderSimpleChips(els.lessonPositiveChips, D.LESSON_POSITIVE_TAGS, state.lessonPositiveTags, false, updateLessonTagsUI);
+      renderSimpleChips(els.lessonNuanceChips, D.LESSON_NUANCE_TAGS, state.lessonNuanceTags, true, updateLessonTagsUI);
+      updateLessonTagsUI();
+    });
+
+    els.addCustomStudentTagBtn.addEventListener('click', addCustomStudentTag);
+    els.customStudentTagInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addCustomStudentTag();
+      }
     });
 
     els.toggleRosterBtn.addEventListener('click', () => {
-      const nextOpen = els.rosterPanel.hidden;
-      setRosterPanelOpen(nextOpen);
-      if (nextOpen) {
-        els.rosterInput.focus();
-      }
+      const next = els.rosterPanel.hidden;
+      setRosterPanelOpen(next);
+      if (next) els.rosterInput.focus();
     });
-
-    els.rosterAddBtn.addEventListener('click', () => {
-      addNamesToRoster(els.rosterInput.value);
-    });
-
-    els.rosterInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
+    els.rosterAddBtn.addEventListener('click', () => addNamesToRoster(els.rosterInput.value));
+    els.rosterInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
         addNamesToRoster(els.rosterInput.value);
       }
     });
-
     els.rosterClearBtn.addEventListener('click', () => {
       state.roster = [];
       persistRosterStorage();
@@ -1497,78 +2273,274 @@
 
     els.resetStudentBtn.addEventListener('click', moveToNextStudent);
     els.quickNextStudentBtn.addEventListener('click', moveToNextStudent);
+    els.clearFormBtn.addEventListener('click', clearFormWithUndo);
     els.quickOpenBatchBtn.addEventListener('click', openDrawer);
     els.resetTopicBtn.addEventListener('click', clearTopicFields);
 
-    els.form.addEventListener('submit', (event) => {
-      event.preventDefault();
-      generateReport('generate');
+    els.advancedSettingsBtn.addEventListener('click', () => {
+      const next = els.advancedSettingsPanel.hidden;
+      els.advancedSettingsPanel.hidden = !next;
+      els.advancedSettingsBtn.setAttribute('aria-expanded', String(next));
     });
 
-    els.improveBtn.addEventListener('click', () => generateReport('improve'));
-    els.regenerateBtn.addEventListener('click', () => generateReport('regenerate'));
-    els.copyBtn.addEventListener('click', handleCopyClick);
-    els.saveHistoryBtn.addEventListener('click', handleManualSaveHistory);
+    els.sharedPcToggle.addEventListener('change', () => setSharedPcMode(els.sharedPcToggle.checked));
+    els.disableSharedPcBtn.addEventListener('click', () => setSharedPcMode(false));
 
-    els.reportOutput.addEventListener('input', updateOutputState);
+    els.wipeAllDataBtn.addEventListener('click', () => {
+      if (!state.wipeArmed) {
+        state.wipeArmed = true;
+        els.wipeAllDataBtn.textContent = 'Точно удалить все локальные данные?';
+        state.wipeTimer = setTimeout(resetWipeAllState, 4000);
+        return;
+      }
+      resetWipeAllState();
+      Object.values(STORAGE_KEYS).forEach((k) => {
+        try { localStorage.removeItem(k); } catch (_) { /* ignore */ }
+      });
+      sessionMemory.lesson = null;
+      sessionMemory.history = [];
+      sessionMemory.roster = null;
+      sessionMemory.draft = null;
+      state.roster = [];
+      state.styleProfile = null;
+      state.styleEnabled = false;
+      clearTopicFields();
+      resetStudentControlsOnly();
+      resetPreviewVersions('');
+      updateStyleIndicators();
+      renderHistory([]);
+      renderRoster([]);
+      showToast('Все локальные данные удалены из браузера.');
+    });
+
+    els.form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      runGeneration('generate');
+    });
+
+    els.stopGenerateBtn.addEventListener('click', () => {
+      if (state.abortController) state.abortController.abort();
+    });
+
+    els.regenerateBtn.addEventListener('click', () => runGeneration('regenerate'));
+
+    els.editMenuBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const next = els.editMenuPopover.hidden;
+      closeVersionsPopover();
+      closeAllTooltips();
+      els.editMenuPopover.hidden = !next;
+      els.editMenuBtn.setAttribute('aria-expanded', String(next));
+    });
+
+    els.versionsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const next = els.versionsPopover.hidden;
+      closeEditMenu();
+      closeAllTooltips();
+      els.versionsPopover.hidden = !next;
+      els.versionsBtn.setAttribute('aria-expanded', String(next));
+    });
+
+    els.undoBtn.addEventListener('click', () => applyVersionIndex(state.versionIndex - 1));
+    els.redoBtn.addEventListener('click', () => applyVersionIndex(state.versionIndex + 1));
+    els.dismissDraftBarBtn.addEventListener('click', () => { els.draftRestoredBar.hidden = true; });
+    els.clearSelectionBarBtn.addEventListener('click', () => {
+      els.selectionEditBar.hidden = true;
+      state.activeSelection = null;
+    });
+
+    els.reportOutput.addEventListener('input', () => {
+      state.hasManualEdits = true;
+      updateOutputState();
+      saveDraftDebounced();
+      if (state.manualCheckpointTimer) clearTimeout(state.manualCheckpointTimer);
+      state.manualCheckpointTimer = setTimeout(() => {
+        const val = els.reportOutput.value;
+        if (val.trim()) pushVersion(val, 'Ручные правки', true);
+      }, 900);
+    });
+
+    els.reportOutput.addEventListener('mouseup', handleSelectionChange);
+    els.reportOutput.addEventListener('keyup', handleSelectionChange);
+
+    els.copyBtn.addEventListener('click', async () => {
+      const sanitizeEmoji = state.aiMode === 'manual' ? 'moderate' : state.emojiMode;
+      const cleaned = D.sanitizeReportText(els.reportOutput.value, sanitizeEmoji);
+      if (!cleaned) return;
+      if (els.reportOutput.value !== cleaned) {
+        els.reportOutput.value = cleaned;
+        updateOutputState();
+      }
+      try {
+        await copyTextToClipboard(cleaned);
+        addCurrentToHistory();
+        els.copyBtnLabel.textContent = 'Скопировано';
+        showToast('Сообщение скопировано и добавлено в пачку.');
+        if (state.copyTimer) clearTimeout(state.copyTimer);
+        state.copyTimer = setTimeout(() => { els.copyBtnLabel.textContent = 'Скопировать'; }, 2000);
+      } catch (_) {
+        showPreviewNotice('Не удалось скопировать автоматически - выделите текст вручную.', true);
+      }
+    });
+
+    els.saveHistoryBtn.addEventListener('click', () => {
+      const saved = addCurrentToHistory();
+      if (!saved) return;
+      showBatchSavedBar(saved.labelName, saved.count, saved.isUpdated);
+      els.saveHistoryBtnLabel.textContent = 'В пачке';
+      if (state.saveTimer) clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(() => { els.saveHistoryBtnLabel.textContent = 'В пачку'; }, 1600);
+    });
 
     els.themeToggleBtn.addEventListener('click', () => {
       const current = els.html.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
       applyTheme(current === 'dark' ? 'light' : 'dark');
     });
 
+    // Quick start & Guide
     els.guideOpenBtn.addEventListener('click', openGuide);
     els.qsOpenGuideBtn.addEventListener('click', openGuide);
     els.guideCloseBtn.addEventListener('click', closeGuide);
     els.guideDoneBtn.addEventListener('click', closeGuide);
     els.guideBackdrop.addEventListener('click', closeGuide);
-    els.qsDismissBtn.addEventListener('click', dismissQuickStartBanner);
+    els.qsDismissBtn.addEventListener('click', () => {
+      els.quickStartBanner.hidden = true;
+      writePref('guideDismissed', true);
+    });
 
+    // Style modal
+    els.styleOpenBtn.addEventListener('click', openStyleModal);
+    els.styleCloseBtn.addEventListener('click', closeStyleModal);
+    els.styleBackdrop.addEventListener('click', closeStyleModal);
+    els.styleEnabledToggle.addEventListener('change', () => {
+      state.styleEnabled = els.styleEnabledToggle.checked;
+      persistStyleProfile();
+    });
+    els.analyzeStyleBtn.addEventListener('click', handleAnalyzeStyle);
+    els.toggleStyleDetailsBtn.addEventListener('click', () => {
+      state.styleShowAllFields = !state.styleShowAllFields;
+      renderStyleProfileForm();
+    });
+    els.previewStyleBtn.addEventListener('click', handlePreviewStyle);
+    els.saveStyleProfileBtn.addEventListener('click', () => {
+      persistStyleProfile();
+      els.styleAnalyzeStatus.textContent = 'Правки профиля сохранены.';
+    });
+    els.exportStyleBtn.addEventListener('click', handleExportStyle);
+    els.importStyleBtn.addEventListener('click', () => els.importStyleFile.click());
+    els.importStyleFile.addEventListener('change', handleImportStyleFile);
+    els.resetStyleBtn.addEventListener('click', () => {
+      if (!state.styleDeleteArmed) {
+        state.styleDeleteArmed = true;
+        els.resetStyleBtn.classList.add('is-armed');
+        els.resetStyleBtn.textContent = 'Точно удалить?';
+        state.styleDeleteTimer = setTimeout(resetStyleDeleteState, 4000);
+        return;
+      }
+      resetStyleDeleteState();
+      state.styleProfile = null;
+      state.styleEnabled = false;
+      persistStyleProfile();
+      renderStyleProfileForm();
+      els.styleAnalyzeStatus.textContent = 'Профиль стиля удалён.';
+    });
+
+    // Batch drawer
+    els.historyOpenBtn.addEventListener('click', openDrawer);
+    els.historyCloseBtn.addEventListener('click', closeDrawer);
+    els.drawerBackdrop.addEventListener('click', closeDrawer);
+    els.batchSearchInput.addEventListener('input', () => {
+      state.batchSearch = els.batchSearchInput.value;
+      renderHistory();
+    });
+    els.batchToggleAllBtn.addEventListener('click', () => {
+      const list = loadTodayHistory();
+      if (list.length === 0) return;
+      const allSelected = list.every((i) => i.selectedForBatch);
+      saveTodayHistory(list.map((i) => ({ ...i, selectedForBatch: !allSelected })));
+    });
+    els.copyBatchBtn.addEventListener('click', async () => {
+      const formatted = formatBatchForManager(loadTodayHistory());
+      if (!formatted) return;
+      try {
+        await copyTextToClipboard(formatted);
+        els.copyBatchBtnLabel.textContent = 'Пачка скопирована';
+        if (state.batchCopyTimer) clearTimeout(state.batchCopyTimer);
+        state.batchCopyTimer = setTimeout(() => updateBatchControls(loadTodayHistory()), 2000);
+      } catch (_) {
+        els.copyBatchBtnLabel.textContent = 'Ошибка копирования';
+      }
+    });
+    els.downloadBatchBtn.addEventListener('click', () => {
+      const formatted = formatBatchForManager(loadTodayHistory());
+      if (!formatted) return;
+      const blob = new Blob(['\uFEFF' + formatted], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `otchety-${getTodayKey()}.txt`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    });
+    els.clearShiftBtn.addEventListener('click', () => {
+      if (els.clearShiftBtn.disabled) return;
+      if (!state.clearArmed) {
+        state.clearArmed = true;
+        els.clearShiftBtn.classList.add('is-armed');
+        els.clearShiftBtn.textContent = 'Точно очистить?';
+        state.clearTimer = setTimeout(resetClearShiftState, 4000);
+        return;
+      }
+      state.editingHistoryId = null;
+      resetClearShiftState();
+      saveTodayHistory([]);
+    });
+
+    // Tooltips & outside click
     els.tipTriggers.forEach((btn) => {
-      btn.addEventListener('click', (event) => {
-        event.stopPropagation();
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
         const isOpen = btn.getAttribute('aria-expanded') === 'true';
         closeAllTooltips();
         if (!isOpen) {
           btn.setAttribute('aria-expanded', 'true');
-          const popover = btn.nextElementSibling;
-          if (popover) popover.hidden = false;
+          const pop = btn.nextElementSibling;
+          if (pop) pop.hidden = false;
         }
       });
     });
 
-    document.addEventListener('click', (event) => {
-      if (!event.target.closest('.tip-anchor')) {
-        closeAllTooltips();
-      }
+    document.addEventListener('click', (e) => {
+      if (!e.target.closest('.tip-anchor')) closeAllTooltips();
+      if (!e.target.closest('#editMenuAnchor')) closeEditMenu();
+      if (!e.target.closest('.version-menu-anchor')) closeVersionsPopover();
     });
 
-    els.historyOpenBtn.addEventListener('click', openDrawer);
-    els.historyCloseBtn.addEventListener('click', closeDrawer);
-    els.drawerBackdrop.addEventListener('click', closeDrawer);
-    els.batchToggleAllBtn.addEventListener('click', handleToggleAllBatch);
-    els.copyBatchBtn.addEventListener('click', handleCopyBatchClick);
-    els.downloadBatchBtn.addEventListener('click', handleDownloadBatchClick);
-    els.clearShiftBtn.addEventListener('click', handleClearShiftClick);
+    els.appToastActionBtn.addEventListener('click', () => {
+      const fn = state.toastAction;
+      els.appToast.hidden = true;
+      state.toastAction = null;
+      if (typeof fn === 'function') fn();
+    });
 
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        if (!els.guideModal.hidden) {
-          closeGuide();
-          return;
-        }
-        if (!els.historyDrawer.hidden) {
-          closeDrawer();
-          return;
-        }
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!els.styleModal.hidden) { closeStyleModal(); return; }
+        if (!els.guideModal.hidden) { closeGuide(); return; }
+        if (!els.historyDrawer.hidden) { closeDrawer(); return; }
+        closeEditMenu();
+        closeVersionsPopover();
         closeAllTooltips();
         return;
       }
 
-      if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-        if (!els.historyDrawer.hidden || !els.guideModal.hidden) return;
-        event.preventDefault();
-        generateReport('generate');
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (!els.historyDrawer.hidden || !els.guideModal.hidden || !els.styleModal.hidden) return;
+        e.preventDefault();
+        runGeneration('generate');
       }
     });
 
@@ -1577,14 +2549,17 @@
 
   function init() {
     initTheme();
-    initAiMode();
+    buildStaticLists();
+    initSettings();
+    initStyleProfile();
     initQuickStartBanner();
     initLessonStorage();
     els.chatTime.textContent = getCurrentTime();
-    updateChatHeader();
-    updateOutputState();
-    renderHistory();
+    setMode('lesson');
     initRosterStorage();
+    renderHistory();
+    initDraftRecovery();
+    updateOutputState();
     bindEvents();
   }
 
