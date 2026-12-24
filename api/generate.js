@@ -199,22 +199,22 @@ function normalizePayload(body) {
 
 function getSamplingConfig(input) {
   const tokensByLength =
-    input.length === 'detailed' ? 1400 : input.length === 'short' ? 600 : 950;
+    input.length === 'detailed' ? 1200 : input.length === 'short' ? 450 : 750;
 
   if (input.action === 'analyze_style') {
     return { temperature: 0.35, topP: 0.9, maxTokens: 900 };
   }
   if (input.action === 'edit' && input.editAction === 'fix_errors') {
-    return { temperature: 0.25, topP: 0.9, maxTokens: 1200 };
+    return { temperature: 0.25, topP: 0.9, maxTokens: 1100 };
   }
   if (
     input.action === 'edit_selection' ||
     (input.action === 'edit' && ['shorten', 'less_praise', 'more_restrained'].includes(input.editAction))
   ) {
-    return { temperature: 0.48, topP: 0.9, maxTokens: 750 };
+    return { temperature: 0.48, topP: 0.9, maxTokens: 650 };
   }
   if (input.action === 'edit' && ['expand', 'warmer'].includes(input.editAction)) {
-    return { temperature: 0.65, topP: 0.9, maxTokens: 1400 };
+    return { temperature: 0.65, topP: 0.9, maxTokens: 1200 };
   }
   if (input.action === 'regenerate' || (input.action === 'edit' && input.editAction === 'rephrase')) {
     return { temperature: 0.72, topP: 0.9, maxTokens: tokensByLength };
@@ -229,10 +229,9 @@ function buildProviderChain() {
   if (process.env.CLOUDRU_API_KEY && process.env.CLOUDRU_API_KEY.trim()) {
     const cloudRuKey = process.env.CLOUDRU_API_KEY.trim();
     const cloudRuModel = (process.env.CLOUDRU_MODEL || '').trim() || 'GigaChat/GigaChat-4-708B-A41';
-    const cloudRuExtra = {
+    const cloudRuInstant = {
       chat_template_kwargs: {
-        reasoning: false,
-        enable_thinking: false
+        reasoning: false
       }
     };
     providers.push({
@@ -241,9 +240,8 @@ function buildProviderChain() {
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 25000,
-      minMaxTokens: 2500,
-      extraBody: cloudRuExtra
+      timeoutMs: 18000,
+      extraBody: cloudRuInstant
     });
     providers.push({
       id: 'cloudru-gigachat-4-retry',
@@ -251,10 +249,10 @@ function buildProviderChain() {
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 18000,
-      minMaxTokens: 2500,
+      timeoutMs: 22000,
+      minMaxTokens: 2200,
       retryDelayMs: 400,
-      extraBody: cloudRuExtra
+      extraBody: cloudRuInstant
     });
   }
 
