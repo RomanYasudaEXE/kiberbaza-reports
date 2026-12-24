@@ -1,0 +1,13 @@
+{
+  "name": "kiberbaza-reports",
+  "version": "2.0.0",
+  "private": true,
+  "description": "КиберБАЗА | Отчёты - сервис составления сообщений родителям для тьюторов KIBERone",
+  "main": "server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node server.js"
+  }
+}
