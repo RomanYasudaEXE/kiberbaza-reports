@@ -229,30 +229,21 @@ function buildProviderChain() {
   if (process.env.CLOUDRU_API_KEY && process.env.CLOUDRU_API_KEY.trim()) {
     const cloudRuKey = process.env.CLOUDRU_API_KEY.trim();
     const cloudRuModel = (process.env.CLOUDRU_MODEL || '').trim() || 'GigaChat/GigaChat-4-708B-A41';
-    const cloudRuInstant = {
-      chat_template_kwargs: {
-        reasoning: false
-      }
-    };
     providers.push({
       id: 'cloudru-gigachat-4',
       type: 'openai-compatible',
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 18000,
-      extraBody: cloudRuInstant
-    });
-    providers.push({
-      id: 'cloudru-gigachat-4-retry',
-      type: 'openai-compatible',
-      url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
-      model: cloudRuModel,
-      apiKey: cloudRuKey,
-      timeoutMs: 22000,
+      timeoutMs: 28000,
+      hedgeDelayMs: 6500,
+      hedgeTimeoutMs: 22000,
       minMaxTokens: 2200,
-      retryDelayMs: 400,
-      extraBody: cloudRuInstant
+      extraBody: {
+        chat_template_kwargs: {
+          reasoning: false
+        }
+      }
     });
   }
 
@@ -446,106 +437,194 @@ function extractGeminiUsage(data) {
   };
 }
 
+async function callSingleProviderAttempt(provider, systemPrompt, userPrompt, sampling, externalSignal, timeoutOverrideMs) {
+  if (provider.type === 'gigachat') {
+    return callGigaChat(provider, systemPrompt, userPrompt, sampling);
+  }
+
+  const controller = new AbortController();
+  const timeoutMs = timeoutOverrideMs || provider.timeoutMs || REQUEST_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(new Error('The operation was aborted due to timeout')), timeoutMs);
+  const onExternalAbort = () => controller.abort(new Error('Aborted by faster hedged attempt'));
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      throw new Error('Aborted before start');
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
+
+  try {
+    if (provider.type === 'gemini') {
+      const response = await fetch(provider.url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': provider.apiKey
+        },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: systemPrompt }]
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: userPrompt }]
+            }
+          ],
+          generationConfig: {
+            temperature: sampling.temperature,
+            topP: sampling.topP,
+            maxOutputTokens: Math.max(1000, sampling.maxTokens),
+            thinkingConfig: {
+              thinkingLevel: 'minimal'
+            }
+          }
+        }),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        throw new Error(`Provider ${provider.id} returned ${response.status}`);
+      }
+
+      const data = await response.json();
+      const rawText = extractGeminiContent(data);
+      if (!rawText || !rawText.trim()) {
+        throw new Error(`Provider ${provider.id} returned empty text`);
+      }
+      return { rawText, usage: extractGeminiUsage(data) };
+    }
+
+    const headers = Object.assign(
+      {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${provider.apiKey}`
+      },
+      provider.extraHeaders || {}
+    );
+
+    const bodyPayload = Object.assign(
+      {
+        model: provider.model,
+        messages: [
+          { role: 'system', content: systemPrompt },
+          { role: 'user', content: userPrompt }
+        ],
+        temperature: sampling.temperature,
+        top_p: sampling.topP,
+        max_tokens: provider.minMaxTokens
+          ? Math.max(sampling.maxTokens, provider.minMaxTokens)
+          : sampling.maxTokens
+      },
+      provider.extraBody || {}
+    );
+
+    const response = await fetch(provider.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(bodyPayload),
+      signal: controller.signal
+    });
+
+    if (!response.ok) {
+      const errSnippet = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
+      throw new Error(
+        `Provider ${provider.id} returned ${response.status}${errSnippet ? `: ${errSnippet.slice(0, 140)}` : ''}`
+      );
+    }
+
+    const data = await response.json();
+    const rawText = extractOpenAIContent(data);
+    if (!rawText || !rawText.trim()) {
+      const finishReason =
+        data && data.choices && data.choices[0] && data.choices[0].finish_reason
+          ? data.choices[0].finish_reason
+          : 'unknown';
+      throw new Error(`Provider ${provider.id} returned empty text (finish_reason=${finishReason})`);
+    }
+    return { rawText, usage: extractOpenAIUsage(data) };
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onExternalAbort);
+    }
+  }
+}
+
 async function callProvider(provider, systemPrompt, userPrompt, sampling) {
   if (provider.retryDelayMs) {
     await new Promise((resolve) => setTimeout(resolve, provider.retryDelayMs));
   }
 
-  if (provider.type === 'gigachat') {
-    return callGigaChat(provider, systemPrompt, userPrompt, sampling);
+  if (!provider.hedgeDelayMs) {
+    return callSingleProviderAttempt(provider, systemPrompt, userPrompt, sampling, null, provider.timeoutMs);
   }
 
-  const signal = AbortSignal.timeout(provider.timeoutMs || REQUEST_TIMEOUT_MS);
+  // Hedged request: start second parallel attempt if first is slow or fails fast, take first winner
+  return new Promise((resolve, reject) => {
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    let settled = false;
+    let secondStarted = false;
+    let failures = 0;
+    let lastErr = null;
+    let hedgeTimer = null;
 
-  if (provider.type === 'gemini') {
-    const response = await fetch(provider.url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': provider.apiKey
-      },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemPrompt }]
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: userPrompt }]
-          }
-        ],
-        generationConfig: {
-          temperature: sampling.temperature,
-          topP: sampling.topP,
-          maxOutputTokens: Math.max(1000, sampling.maxTokens),
-          thinkingConfig: {
-            thinkingLevel: 'minimal'
-          }
-        }
-      }),
-      signal
-    });
+    const cleanup = () => {
+      if (hedgeTimer) {
+        clearTimeout(hedgeTimer);
+        hedgeTimer = null;
+      }
+    };
 
-    if (!response.ok) {
-      throw new Error(`Provider ${provider.id} returned ${response.status}`);
-    }
+    const onSuccess = (res, loserController) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        loserController.abort();
+      } catch (_) {}
+      resolve(res);
+    };
 
-    const data = await response.json();
-    const rawText = extractGeminiContent(data);
-    if (!rawText || !rawText.trim()) {
-      throw new Error(`Provider ${provider.id} returned empty text`);
-    }
-    return { rawText, usage: extractGeminiUsage(data) };
-  }
+    const onFailure = (err) => {
+      if (settled) return;
+      lastErr = err;
+      failures += 1;
+      if (!secondStarted) {
+        cleanup();
+        startSecond();
+        return;
+      }
+      if (failures >= 2) {
+        settled = true;
+        cleanup();
+        reject(lastErr || new Error(`Provider ${provider.id} failed`));
+      }
+    };
 
-  const headers = Object.assign(
-    {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${provider.apiKey}`
-    },
-    provider.extraHeaders || {}
-  );
+    const startSecond = () => {
+      if (settled || secondStarted) return;
+      secondStarted = true;
+      callSingleProviderAttempt(
+        provider,
+        systemPrompt,
+        userPrompt,
+        sampling,
+        c2.signal,
+        provider.hedgeTimeoutMs || provider.timeoutMs
+      )
+        .then((res) => onSuccess(res, c1))
+        .catch(onFailure);
+    };
 
-  const bodyPayload = Object.assign(
-    {
-      model: provider.model,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt }
-      ],
-      temperature: sampling.temperature,
-      top_p: sampling.topP,
-      max_tokens: provider.minMaxTokens
-        ? Math.max(sampling.maxTokens, provider.minMaxTokens)
-        : sampling.maxTokens
-    },
-    provider.extraBody || {}
-  );
+    hedgeTimer = setTimeout(startSecond, provider.hedgeDelayMs);
 
-  const response = await fetch(provider.url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(bodyPayload),
-    signal
+    callSingleProviderAttempt(provider, systemPrompt, userPrompt, sampling, c1.signal, provider.timeoutMs)
+      .then((res) => onSuccess(res, c2))
+      .catch(onFailure);
   });
-
-  if (!response.ok) {
-    const errSnippet = typeof response.text === 'function' ? await response.text().catch(() => '') : '';
-    throw new Error(
-      `Provider ${provider.id} returned ${response.status}${errSnippet ? `: ${errSnippet.slice(0, 140)}` : ''}`
-    );
-  }
-
-  const data = await response.json();
-  const rawText = extractOpenAIContent(data);
-  if (!rawText || !rawText.trim()) {
-    const finishReason =
-      data && data.choices && data.choices[0] && data.choices[0].finish_reason
-        ? data.choices[0].finish_reason
-        : 'unknown';
-    throw new Error(`Provider ${provider.id} returned empty text (finish_reason=${finishReason})`);
-  }
-  return { rawText, usage: extractOpenAIUsage(data) };
 }
 
 function parseStyleProfileJson(rawText) {
