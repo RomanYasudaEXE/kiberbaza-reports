@@ -2,6 +2,9 @@
   'use strict';
 
   const D = window.KiberData;
+  const API_ENDPOINT =
+    (window.KIBERBAZA_CONFIG && typeof window.KIBERBAZA_CONFIG.apiUrl === 'string' && window.KIBERBAZA_CONFIG.apiUrl.trim()) ||
+    '/api/generate';
 
   const STORAGE_KEYS = {
     theme: 'kiberbaza_reports_theme',
@@ -1445,7 +1448,7 @@
     }
     state.abortController = new AbortController();
 
-    const response = await fetch('/api/generate', {
+    const response = await fetch(API_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1967,7 +1970,7 @@
     els.styleAnalyzeStatus.textContent = 'Определяем манеру речи...';
 
     try {
-      const response = await fetch('/api/generate', {
+      const response = await fetch(API_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -2004,7 +2007,7 @@
     els.stylePreviewOutput.textContent = 'Генерируем короткий пример в вашем стиле...';
 
     try {
-      const response = await fetch('/api/generate', {
+      const response = await fetch(API_ENDPOINT, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

@@ -54,6 +54,7 @@ const MIME = {
 const ALLOWED_STATIC = new Set([
   'index.html',
   'styles.css',
+  'config.js',
   'app.js',
   'js/data.js',
   'assets/favicon.png',
