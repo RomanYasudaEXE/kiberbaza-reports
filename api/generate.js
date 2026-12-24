@@ -230,21 +230,18 @@ function buildProviderChain() {
     const gigaKey = process.env.GIGACHAT_AUTH_KEY.trim();
     const gigaScope = (process.env.GIGACHAT_SCOPE || 'GIGACHAT_API_PERS').trim();
     const customGigaModel = (process.env.GIGACHAT_MODEL || '').trim();
-    providers.push({
-      id: 'gigachat-2',
-      type: 'gigachat',
-      url: CHAT_URL_PRIMARY,
-      model: customGigaModel || 'GigaChat-2',
-      apiKey: gigaKey,
-      scope: gigaScope,
-      timeoutMs: 18000
-    });
-    if (!customGigaModel) {
+    const gigaModels = customGigaModel
+      ? [customGigaModel, 'GigaChat-3-Ultra', 'GigaChat-2-Max', 'GigaChat-2-Pro', 'GigaChat-2']
+      : ['GigaChat-3-Ultra', 'GigaChat-2-Max', 'GigaChat-2-Pro', 'GigaChat-2'];
+    const seenGiga = new Set();
+    for (const modelName of gigaModels) {
+      if (seenGiga.has(modelName)) continue;
+      seenGiga.add(modelName);
       providers.push({
-        id: 'gigachat',
+        id: modelName.toLowerCase(),
         type: 'gigachat',
         url: CHAT_URL_PRIMARY,
-        model: 'GigaChat',
+        model: modelName,
         apiKey: gigaKey,
         scope: gigaScope,
         timeoutMs: 18000
