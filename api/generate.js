@@ -195,52 +195,64 @@ function buildUserPrompt(input) {
 function buildProviderChain() {
   const providers = [];
 
-  if (process.env.MISTRAL_API_KEY) {
+  if (process.env.MISTRAL_API_KEY && process.env.MISTRAL_API_KEY.trim()) {
     providers.push({
       id: 'mistral',
       type: 'openai-compatible',
       url: 'https://api.mistral.ai/v1/chat/completions',
       model: 'mistral-small-latest',
-      apiKey: process.env.MISTRAL_API_KEY
+      apiKey: process.env.MISTRAL_API_KEY.trim(),
+      timeoutMs: REQUEST_TIMEOUT_MS
     });
   }
 
-  if (process.env.GROQ_API_KEY) {
+  if (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim()) {
+    const groqKey = process.env.GROQ_API_KEY.trim();
     providers.push({
       id: 'groq-gpt-oss',
       type: 'openai-compatible',
       url: 'https://api.groq.com/openai/v1/chat/completions',
       model: 'openai/gpt-oss-120b',
-      apiKey: process.env.GROQ_API_KEY
+      apiKey: groqKey,
+      timeoutMs: REQUEST_TIMEOUT_MS
     });
     providers.push({
       id: 'groq-qwen',
       type: 'openai-compatible',
       url: 'https://api.groq.com/openai/v1/chat/completions',
       model: 'qwen/qwen3.8-27b',
-      apiKey: process.env.GROQ_API_KEY
+      apiKey: groqKey,
+      timeoutMs: REQUEST_TIMEOUT_MS
     });
   }
 
-  if (process.env.GEMINI_API_KEY) {
+  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim()) {
     providers.push({
       id: 'gemini',
       type: 'gemini',
       url: 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',
       model: 'gemini-3.5-flash-lite',
-      apiKey: process.env.GEMINI_API_KEY
+      apiKey: process.env.GEMINI_API_KEY.trim(),
+      timeoutMs: REQUEST_TIMEOUT_MS
     });
   }
 
-  if (process.env.OPENROUTER_API_KEY) {
+  if (process.env.OPENROUTER_API_KEY && process.env.OPENROUTER_API_KEY.trim()) {
     providers.push({
       id: 'openrouter',
       type: 'openai-compatible',
       url: 'https://openrouter.ai/api/v1/chat/completions',
       model: 'openrouter/free',
-      apiKey: process.env.OPENROUTER_API_KEY,
+      apiKey: process.env.OPENROUTER_API_KEY.trim(),
+      timeoutMs: 22000,
       extraHeaders: {
+        'HTTP-Referer': 'https://kiberbaza-reports.vercel.app',
         'X-Title': 'KiberBaza Reports'
+      },
+      extraBody: {
+        provider: {
+          sort: 'latency'
+        }
       }
     });
   }
@@ -276,7 +288,7 @@ function extractGeminiContent(data) {
 }
 
 async function callProvider(provider, userPrompt) {
-  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(provider.timeoutMs || REQUEST_TIMEOUT_MS);
 
   if (provider.type === 'gemini') {
     const response = await fetch(provider.url, {
@@ -323,10 +335,8 @@ async function callProvider(provider, userPrompt) {
     provider.extraHeaders || {}
   );
 
-  const response = await fetch(provider.url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
+  const bodyPayload = Object.assign(
+    {
       model: provider.model,
       messages: [
         { role: 'system', content: SYSTEM_PROMPT },
@@ -334,12 +344,20 @@ async function callProvider(provider, userPrompt) {
       ],
       temperature: 0.85,
       max_tokens: 1024
-    }),
+    },
+    provider.extraBody || {}
+  );
+
+  const response = await fetch(provider.url, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(bodyPayload),
     signal
   });
 
   if (!response.ok) {
-    throw new Error(`Provider ${provider.id} returned ${response.status}`);
+    const errSnippet = await response.text().catch(() => '');
+    throw new Error(`Provider ${provider.id} returned ${response.status}${errSnippet ? `: ${errSnippet.slice(0, 180)}` : ''}`);
   }
 
   const data = await response.json();
