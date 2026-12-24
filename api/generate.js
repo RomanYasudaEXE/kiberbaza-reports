@@ -235,7 +235,12 @@ function buildProviderChain() {
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 20000
+      timeoutMs: 18000,
+      extraBody: {
+        chat_template_kwargs: {
+          reasoning: false
+        }
+      }
     });
     providers.push({
       id: 'cloudru-gigachat-4-retry',
@@ -243,7 +248,8 @@ function buildProviderChain() {
       url: 'https://foundation-models.api.cloud.ru/v1/chat/completions',
       model: cloudRuModel,
       apiKey: cloudRuKey,
-      timeoutMs: 18000
+      timeoutMs: 22000,
+      minMaxTokens: 3500
     });
   }
 
@@ -502,7 +508,9 @@ async function callProvider(provider, systemPrompt, userPrompt, sampling) {
       ],
       temperature: sampling.temperature,
       top_p: sampling.topP,
-      max_tokens: sampling.maxTokens
+      max_tokens: provider.minMaxTokens
+        ? Math.max(sampling.maxTokens, provider.minMaxTokens)
+        : sampling.maxTokens
     },
     provider.extraBody || {}
   );
@@ -524,7 +532,11 @@ async function callProvider(provider, systemPrompt, userPrompt, sampling) {
   const data = await response.json();
   const rawText = extractOpenAIContent(data);
   if (!rawText || !rawText.trim()) {
-    throw new Error(`Provider ${provider.id} returned empty text`);
+    const finishReason =
+      data && data.choices && data.choices[0] && data.choices[0].finish_reason
+        ? data.choices[0].finish_reason
+        : 'unknown';
+    throw new Error(`Provider ${provider.id} returned empty text (finish_reason=${finishReason})`);
   }
   return { rawText, usage: extractOpenAIUsage(data) };
 }
