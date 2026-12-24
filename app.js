@@ -2,9 +2,24 @@
   'use strict';
 
   const D = window.KiberData;
+  const METRIKA_ID = 115580233;
   const API_ENDPOINT =
     (window.KIBERBAZA_CONFIG && typeof window.KIBERBAZA_CONFIG.apiUrl === 'string' && window.KIBERBAZA_CONFIG.apiUrl.trim()) ||
     '/api/generate';
+
+  function trackMetric(goal, params) {
+    try {
+      if (typeof window.ym === 'function') {
+        if (params && typeof params === 'object') {
+          window.ym(METRIKA_ID, 'reachGoal', goal, params);
+        } else {
+          window.ym(METRIKA_ID, 'reachGoal', goal);
+        }
+      }
+    } catch (_) {
+      // ignore adblock or offline errors
+    }
+  }
 
   const STORAGE_KEYS = {
     theme: 'kiberbaza_reports_theme',
@@ -1478,7 +1493,10 @@
     if (state.isGenerating) return;
 
     if (state.aiMode === 'manual') {
-      if (action === 'generate') composeManualReport();
+      if (action === 'generate') {
+        composeManualReport();
+        trackMetric('report_generated', { mode: state.mode, manual: true });
+      }
       return;
     }
 
@@ -1538,6 +1556,32 @@
 
       els.chatTime.textContent = getCurrentTime();
       saveDraftDebounced();
+
+      if (action === 'generate') {
+        trackMetric('report_generated', {
+          mode: payload.mode,
+          length: payload.length,
+          tone: payload.tone,
+          emoji: payload.emojiMode,
+          provider: data.provider || 'unknown',
+          fallback: Boolean(data.isFallback),
+          manual: false
+        });
+      } else if (action === 'regenerate') {
+        trackMetric('report_regenerated', {
+          mode: payload.mode,
+          length: payload.length,
+          tone: payload.tone,
+          fallback: Boolean(data.isFallback)
+        });
+      } else if (action === 'edit' || action === 'edit_selection') {
+        trackMetric('report_edited_ai', {
+          mode: payload.mode,
+          editAction: payload.editAction,
+          scope: action === 'edit_selection' ? 'selection' : 'full',
+          fallback: Boolean(data.isFallback)
+        });
+      }
 
       if (data.isFallback) {
         const msg =
@@ -2002,6 +2046,7 @@
       els.styleAnalyzeStatus.textContent = data.isFallback
         ? 'Профиль собран локально (для более точного анализа добавьте API-ключи на Vercel). Исходные примеры очищены.'
         : 'Профиль стиля создан и включён. Исходные примеры очищены для приватности.';
+      trackMetric('style_analyzed', { fallback: Boolean(data.isFallback) });
     } catch (_) {
       els.styleAnalyzeStatus.textContent = 'Не удалось выполнить анализ - попробуйте ещё раз.';
     } finally {
@@ -2398,6 +2443,7 @@
       try {
         await copyTextToClipboard(cleaned);
         addCurrentToHistory();
+        trackMetric('report_copied', { mode: state.mode, aiMode: state.aiMode });
         els.copyBtnLabel.textContent = 'Скопировано';
         showToast('Сообщение скопировано и добавлено в пачку.');
         if (state.copyTimer) clearTimeout(state.copyTimer);
@@ -2410,6 +2456,7 @@
     els.saveHistoryBtn.addEventListener('click', () => {
       const saved = addCurrentToHistory();
       if (!saved) return;
+      trackMetric('report_saved_batch', { mode: state.mode });
       showBatchSavedBar(saved.labelName, saved.count, saved.isUpdated);
       els.saveHistoryBtnLabel.textContent = 'В пачке';
       if (state.saveTimer) clearTimeout(state.saveTimer);
@@ -2484,10 +2531,12 @@
       saveTodayHistory(list.map((i) => ({ ...i, selectedForBatch: !allSelected })));
     });
     els.copyBatchBtn.addEventListener('click', async () => {
-      const formatted = formatBatchForManager(loadTodayHistory());
+      const list = loadTodayHistory();
+      const formatted = formatBatchForManager(list);
       if (!formatted) return;
       try {
         await copyTextToClipboard(formatted);
+        trackMetric('batch_copied', { count: list.filter((i) => i.selectedForBatch).length });
         els.copyBatchBtnLabel.textContent = 'Пачка скопирована';
         if (state.batchCopyTimer) clearTimeout(state.batchCopyTimer);
         state.batchCopyTimer = setTimeout(() => updateBatchControls(loadTodayHistory()), 2000);
@@ -2496,8 +2545,10 @@
       }
     });
     els.downloadBatchBtn.addEventListener('click', () => {
-      const formatted = formatBatchForManager(loadTodayHistory());
+      const list = loadTodayHistory();
+      const formatted = formatBatchForManager(list);
       if (!formatted) return;
+      trackMetric('batch_downloaded', { count: list.filter((i) => i.selectedForBatch).length });
       const blob = new Blob(['\uFEFF' + formatted], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
